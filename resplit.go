@@ -5,8 +5,7 @@ import (
 	"net/http"
 )
 
-// apiResplit lets a teacher change how a test's marks are split (parts and their maximums) once the admin has
-// sent the sheet back with that permission. Marks already entered against the old parts cannot be carried over,
+// apiResplit lets a teacher change how a draft test's marks are split (parts and their maximums). Marks already entered against the old parts cannot be carried over,
 // so they are cleared (absent / exempt marks stay); the old and new split go on the timeline.
 func (a *App) apiResplit(w http.ResponseWriter, r *http.Request, u *User) error {
 	e, _, err := a.examForUser(r, u)
@@ -14,10 +13,7 @@ func (a *App) apiResplit(w http.ResponseWriter, r *http.Request, u *User) error 
 		return err
 	}
 	if e.Status != "draft" {
-		return conflict("This test is locked. Ask the administrator to send it back.", nil)
-	}
-	if !e.Restructure && !u.IsAdmin() {
-		return forbidden("The administrator has not allowed the split to be changed on this sheet")
+		return conflict("This test is locked. Ask the administrator to send it back, then change the split.", nil)
 	}
 	if !u.IsAdmin() && e.OwnerID != u.ID {
 		return forbidden("Only the teacher who started this test can change its split")

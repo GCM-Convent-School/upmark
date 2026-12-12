@@ -657,7 +657,7 @@ function viewWorkspace() {
         h('button', { class: 'pill sm ib', 'aria-label': 'History', title: 'History', onclick: () => showTimeline() }, h('span', { class: 'lg' }, 'History'), h('span', { class: 'sh' }, icon('clock'))),
         h('button', { class: 'pill sm ib', id: 'printbtn', 'aria-label': 'Print or save as PDF', title: 'Print or save as PDF', onclick: printMarksheet }, h('span', { class: 'lg' }, 'Print / PDF'), h('span', { class: 'sh' }, icon('printer'))),
         W.locked ? null : [
-          ex.restructure_ok && h('button', { class: 'pill sm', onclick: changeSplit }, 'Change split'),
+          h('button', { class: 'pill sm', onclick: changeSplit }, 'Change split'),
           h('button', { class: 'pill sm', id: 'savebtn', onclick: () => saveDraft(false) }, 'Saved'),
           h('button', { class: 'btn sm', id: 'lockbtn', onclick: finalize }, h('span', { class: 'lg' }, 'Lock & send to admin'), h('span', { class: 'sh' }, 'Lock'))])));
   const qIn = h('input', { type: 'search', placeholder: 'Jump to roll no., admission no. or name', value: W.q, oninput: (e) => { W.q = e.target.value; W.idx = 0; rebuildList(); renderBody(); } });
@@ -686,7 +686,7 @@ function statusBar() {
       h('div', { class: 'grow' }, h('b', {}, 'With admin. '), admin ? 'Check the marks, then approve or send the sheet back.' : 'Waiting for approval. Tap a student to ask for a correction.'),
       admin && h('div', { class: 'row' },
         h('button', { class: 'btn sm', onclick: async () => { try { await api('POST', '/admin/exams/' + W.id + '/approve', {}); celebrate('Approved', 'In the parents\' weekly report'); openExam(W.id, { noPush: true }); } catch (e) { toast(e.message, true); } } }, 'Approve'),
-        h('button', { class: 'btn sm ghost', onclick: async () => { const n = await askNote('Send back to teacher', 'The sheet opens again for the teacher, with your note.', 'Send back', true, 'What should the teacher fix?', 'Also let the teacher change how the marks are split'); if (n == null) return; try { await api('POST', '/admin/exams/' + W.id + '/return', { note: n.note, allow_split: n.check }); toast('Sent back'); openExam(W.id, { noPush: true }); } catch (e) { toast(e.message, true); } } }, 'Send back'))));
+        h('button', { class: 'btn sm ghost', onclick: async () => { const n = await askNote('Send back to teacher', 'The sheet opens again for the teacher, with your note.', 'Send back', true, 'What should the teacher fix?'); if (n == null) return; try { await api('POST', '/admin/exams/' + W.id + '/return', { note: n }); toast('Sent back'); openExam(W.id, { noPush: true }); } catch (e) { toast(e.message, true); } } }, 'Send back'))));
   }
   return h('div', { class: 'banner ok', style: 'margin:0 16px 8px' }, h('b', {}, 'Approved. '), 'These marks are in the parents\' weekly report. ' + (admin ? 'Click a student to change a score.' : 'Tap a student to ask for a correction.'));
 }
@@ -1349,7 +1349,7 @@ async function pgAdminApprovals() {
         h('div', { style: 'padding:18px 22px' }, h('div', { class: 'eyebrow', style: 'margin-bottom:12px' }, 'History'), timelineList(tl.events),
           h('div', { class: 'row', style: 'margin-top:8px' },
             h('button', { class: 'btn sm quiet', onclick: () => openExam(e.id) }, 'Open sheet'),
-            !e.approved_at && h('button', { class: 'btn sm ghost', onclick: async () => { const n = await askNote('Send back to ' + e.owner_name + '?', 'The sheet opens again for the teacher, with your note.', 'Send back', true, 'What should the teacher fix?', 'Also let the teacher change how the marks are split'); if (n == null) return; try { await api('POST', '/admin/exams/' + e.id + '/return', { note: n.note, allow_split: n.check }); toast('Sent back to ' + e.owner_name); S.ibSel = null; render(); } catch (x) { toast(x.message, true); } } }, 'Send back'),
+            !e.approved_at && h('button', { class: 'btn sm ghost', onclick: async () => { const n = await askNote('Send back to ' + e.owner_name + '?', 'The sheet opens again for the teacher, with your note.', 'Send back', true, 'What should the teacher fix?'); if (n == null) return; try { await api('POST', '/admin/exams/' + e.id + '/return', { note: n }); toast('Sent back to ' + e.owner_name); S.ibSel = null; render(); } catch (x) { toast(x.message, true); } } }, 'Send back'),
             h('button', { class: 'btn sm quiet', onclick: async () => { const n = await askNote('Remark for ' + e.owner_name, 'Shows on the teacher\'s Today screen.', 'Send remark', true); if (n == null) return; try { await api('POST', '/admin/exams/' + e.id + '/remark', { note: n }); toast('Remark sent'); drawDetail(); } catch (x) { toast(x.message, true); } } }, 'Remark')))));
   };
   const keys = (ev) => {
@@ -2008,7 +2008,7 @@ function changeSplit() {
   const tot = h('div', { class: 'small mute', style: 'margin-top:6px' }, 'Total: ' + fmtMark(sumOf()));
   const entered = W.dirty.size || Object.values(W.entries).some((v) => v.status === '' && v.comps.some((c) => c !== ''));
   const ov = overlay([h('h2', {}, 'Change how the marks are split'),
-    h('p', { class: 'mute', style: 'line-height:1.5' }, 'The admin has allowed this. Marks already entered for the old split are cleared, so you enter them again by part. Absent and exempt marks stay.'),
+    h('p', { class: 'mute', style: 'line-height:1.5' }, 'Set the out-of marks, or split them into parts such as Theory and Practical. Marks already entered for the old split are cleared, so you enter them again by part. Absent and exempt marks stay.'),
     entered && h('div', { class: 'banner warn' }, 'This sheet has entered marks. They will be cleared when you save the new split.'),
     body, err,
     h('div', { class: 'row', style: 'margin-top:12px' }, h('button', { class: 'btn grow', onclick: async () => {
