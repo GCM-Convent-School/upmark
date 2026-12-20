@@ -43,6 +43,13 @@ connection returns. Locking a sheet needs a connection.
 Routing is by role on both the client and the API (`/api/admin/*` returns 403 for teachers, parent sessions reach only
 `/api/parent/*`). Staff stay signed in while they use the app — 15 days for teachers, 3 days for admins, renewed on use.
 
+## API for other school systems
+
+A read-only API (`/v1/*`) lets another application pull approved marks, ranked summaries and insights. Administrators create
+keys in **Admin → API keys** (scopes, optional class limit, rate limit, audit log). Public documentation with a try-it box is at
+**`/api/docs`** (OpenAPI at `/api/docs/openapi.json`). Design notes and decisions: `docs/API_DESIGN.md`. Set `PUBLIC_URL` so one-click
+parent links use the school's public address. Admin **Insights** and the teacher Today card show the same insights inside UpMark.
+
 ## Configuration (environment)
 
 | Variable | Purpose |
@@ -56,6 +63,7 @@ Routing is by role on both the client and the API (`/api/admin/*` returns 403 fo
 | `SMTP_HOST` (`host:port`), `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` | email OTP delivery |
 | `OTP_WEBHOOK_URL` | POSTs `{to, message, code}` to the staff sign-in code gateway of your choice |
 | `COOKIE_SECURE=1` | set behind HTTPS |
+| `PUBLIC_URL` | public address used in one-click parent links returned by the API (default: the request's address) |
 | `AUTO_RESTORE=0` | turns off restoring a missing database from the newest SIS backup |
 | `BACKUP_UPLOAD_URL` | a Google Apps Script web app link that gets a daily copy of the database (base64 of the `.db.gz`, `?app=upmark&file=…`); usually set on the Frappe sync page instead |
 

@@ -98,6 +98,9 @@ const ICONS = {
   logout: 'M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9',
   menu: 'M3 6h18M3 12h18M3 18h18',
   search: 'M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM21 21l-4.3-4.3',
+  split: 'M4 6h16M4 12h16M4 18h16M9 4v4M15 10v4M7 16v4',
+  card: 'M4 5h16v14H4zM8 10h8M8 14h5',
+  table: 'M3 4h18v16H3zM3 10h18M3 15h18M9 4v16',
   printer: 'M6 9V3h12v6M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M6 14h12v7H6z',
   layers: 'M12 2l10 5-10 5L2 7zM2 17l10 5 10-5M2 12l10 5 10-5',
   lock: 'M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4',
@@ -177,15 +180,14 @@ function ask(title, body, okLabel = 'Confirm', opts = {}) {
     obs.observe(document.body, { childList: true });
   });
 }
-function askNote(title, body, okLabel, required, placeholder, checkLabel) {
+function askNote(title, body, okLabel, required, placeholder) {
   return new Promise((resolve) => {
     let done = false;
     const ta = h('textarea', { rows: 3, maxLength: 1000, placeholder: placeholder || 'Write a short note' });
     const err = h('div', { class: 'err-msg' });
-    const cb = checkLabel && h('input', { type: 'checkbox', id: 'asknote-cb' });
     const finish = (v) => { if (done) return; done = true; ov.close(); resolve(v); };
-    const ov = overlay([h('h2', {}, title), body && h('p', { class: 'mute', style: 'line-height:1.5' }, body), ta, checkLabel && h('label', { class: 'row', for: 'asknote-cb', style: 'gap:8px;margin-top:10px;flex-wrap:nowrap;align-items:flex-start' }, cb, h('span', {}, checkLabel)), err,
-      h('div', { class: 'row', style: 'margin-top:12px' }, h('button', { class: 'btn grow', onclick: () => { if (required && !ta.value.trim()) { err.textContent = 'Please write a note first.'; return; } finish(cb ? { note: ta.value.trim(), check: cb.checked } : ta.value.trim()); } }, okLabel), h('button', { class: 'btn ghost', onclick: () => finish(null) }, 'Cancel'))]);
+    const ov = overlay([h('h2', {}, title), body && h('p', { class: 'mute', style: 'line-height:1.5' }, body), ta, err,
+      h('div', { class: 'row', style: 'margin-top:12px' }, h('button', { class: 'btn grow', onclick: () => { if (required && !ta.value.trim()) { err.textContent = 'Please write a note first.'; return; } finish(ta.value.trim()); } }, okLabel), h('button', { class: 'btn ghost', onclick: () => finish(null) }, 'Cancel'))]);
     const obs = new MutationObserver(() => { if (!ov.isConnected) { obs.disconnect(); if (!done) { done = true; resolve(null); } } });
     obs.observe(document.body, { childList: true });
   });
@@ -194,7 +196,15 @@ function askNote(title, body, okLabel, required, placeholder, checkLabel) {
 // ---------- router ----------
 const rawRoute = () => location.hash.replace(/^#\/?/, '');
 function go(route) { if (rawRoute() === route) render(); else location.hash = '#/' + route; }
-window.addEventListener('hashchange', () => { if (rawRoute().startsWith('parent')) return viewParent(); if (S.me) render(); });
+window.addEventListener('hashchange', () => { if (isParentRoute()) return viewParentEntry(); if (S.me) render(); });
+// A one-click link from the school app is #/l/<admission number>: it signs the parent in, then shows the report.
+const isParentRoute = () => /^(parent|l\/)/.test(rawRoute());
+function viewParentEntry() {
+  const r = rawRoute();
+  if (!r.startsWith('l/')) return viewParent();
+  return api('POST', '/parent/link', { admission_no: r.slice(2) }).then(() => { P.week = ''; history.replaceState(null, '', location.pathname + '#/parent'); viewParent(); },
+    (e) => { history.replaceState(null, '', location.pathname + '#/parent'); viewParentLogin(); toast(e.message, true); });
+}
 
 const NAV = {
   teacher: () => [
@@ -202,9 +212,9 @@ const NAV = {
     { sec: 'CLASSES', items: [['reports', 'Weekly reports', 'report'], ['classes', 'My classes', 'users'], ['conduct', 'Merits & demerits', 'star']] },
   ],
   admin: () => [
-    { sec: 'WORKSPACE', items: [['a/dashboard', 'Pulse', 'pulse'], ['a/approvals', 'Approvals', 'inbox', S.counts && (S.counts.counts.pending_approvals + S.counts.counts.pending_corrections)], ['a/marks', 'Marks explorer', 'list'], ['a/analysis', 'Weekly analysis', 'chart'], ['a/reports', 'Student reports', 'report'], ['a/conduct', 'Merits & demerits', 'star'], ['a/corrections', 'Corrections log', 'clock']] },
+    { sec: 'WORKSPACE', items: [['a/dashboard', 'Pulse', 'pulse'], ['a/approvals', 'Approvals', 'inbox', S.counts && (S.counts.counts.pending_approvals + S.counts.counts.pending_corrections)], ['a/marks', 'Marks explorer', 'list'], ['a/analysis', 'Weekly analysis', 'chart'], ['a/insights', 'Insights', 'pulse'], ['a/reports', 'Student reports', 'report'], ['a/conduct', 'Merits & demerits', 'star'], ['a/corrections', 'Corrections log', 'clock']] },
     { sec: 'SCHOOL', items: [['a/classes', 'Classes', 'school'], ['a/students', 'Students', 'student'], ['a/allocations', 'Teacher allocation', 'layers'], ['a/teachers', 'Teachers', 'teacher']] },
-    { sec: 'ERP', items: [['a/sync', 'Frappe sync', 'refresh']] },
+    { sec: 'ERP', items: [['a/sync', 'Frappe sync', 'refresh'], ['a/api', 'API keys', 'layers']] },
   ],
 };
 const TABS = {
@@ -254,7 +264,7 @@ const statCard = (ic, value, lbl, desc, tone) => h('div', { class: 'stat' + (ton
 const greet = () => { const hr = new Date().getHours(); return hr < 12 ? 'Good morning' : hr < 17 ? 'Good afternoon' : 'Good evening'; };
 
 async function render() {
-  if (rawRoute().startsWith('parent')) return viewParent();
+  if (isParentRoute()) return viewParentEntry();
   if (!S.me) return viewLogin();
   try {
     S.data = await cachedGet('/me'); S.me = S.data.user;
@@ -263,7 +273,7 @@ async function render() {
     const r = rawRoute();
     if (r.startsWith('exam/')) return openExam(+r.slice(5), { noPush: true });
     const pages = isAdmin()
-      ? { 'a/marks': pgAdminMarks, 'a/approvals': pgAdminApprovals, 'a/analysis': pgAdminAnalysis, 'a/reports': pgReports, 'a/corrections': pgAdminCorrections, 'a/classes': pgAdminClasses, 'a/students': pgAdminStudents, 'a/allocations': pgAdminAllocations, 'a/teachers': pgAdminTeachers, 'a/sync': pgAdminSync, 'a/conduct': pgConduct }
+      ? { 'a/marks': pgAdminMarks, 'a/approvals': pgAdminApprovals, 'a/analysis': pgAdminAnalysis, 'a/reports': pgReports, 'a/corrections': pgAdminCorrections, 'a/classes': pgAdminClasses, 'a/students': pgAdminStudents, 'a/allocations': pgAdminAllocations, 'a/teachers': pgAdminTeachers, 'a/sync': pgAdminSync, 'a/api': pgAdminApi, 'a/insights': pgAdminInsights, 'a/conduct': pgConduct }
       : { classes: pgClasses, reports: pgReports, new: pgNewTest, tests: () => pgTests(''), drafts: () => pgTests('draft'), updates: pgUpdates, conduct: pgConduct };
     const fn = pages[r] || (isAdmin() ? pgAdminDashboard : pgDashboard);
     await fn();
@@ -406,6 +416,8 @@ async function pgDashboard() {
     h('div', { class: 'wk', style: 'margin-top:14px' }, days.map((x) => h('div', { class: 'wd' + (x.s === todayStr() ? ' now' : x.s > todayStr() ? ' future' : ''), title: x.tests.map((e) => e.label).join('\n') },
       h('div', { class: 'bar' }, x.tests.slice(0, 4).map((e) => h('i', { style: 'background:' + tone(e) }))), h('small', {}, x.lbl)))),
     h('div', { class: 'wk-foot' }, [['var(--butter)', 'Draft'], ['var(--lav)', 'With admin'], ['var(--olive)', 'Approved']].map(([c, l]) => h('span', {}, h('i', { style: 'background:' + c }), l))));
+  const insightBox = h('div', { style: 'margin-top:14px' });
+  if (!S.offline) teacherInsightCard(insightBox);
   shellMount({
     title: left ? left + (left === 1 ? ' sheet' : ' sheets') + ' open' : 'All caught up', sub: dateSub() + ' · ' + greet() + ', ' + S.me.name.split(' ')[0],
     cta: h('button', { class: 'cta', disabled: atLimit, title: atLimit ? 'Lock or discard a sheet first' : '', onclick: () => go('new') }, icon('plus'), h('span', { class: 'lbl' }, 'New test')),
@@ -418,7 +430,7 @@ async function pgDashboard() {
             d.recent.length === 0 ? emptyState('plus', 'Nothing yet. Your first test takes about a minute to set up.', h('button', { class: 'btn sm', onclick: () => go('new') }, 'Start a test')) : d.recent.slice(0, 6).map((e) => examItem(e, [
               e.status === 'draft' && e.owner_id === S.me.id && h('button', { class: 'btn sm quiet', onclick: () => discardDraft(e) }, 'Discard'),
               h('button', { class: 'btn sm' + (e.status === 'draft' ? '' : ' ghost'), onclick: () => openExam(e.id) }, e.status === 'draft' ? 'Open' : 'View')])))),
-        h('div', {}, weekCard, h('div', { class: 'row sp', style: 'margin:18px 2px 10px' }, h('h3', { class: 'sec-h' }, 'Updates'), S.notes.unread ? h('span', { class: 'badge s-attn' }, S.notes.unread + ' new') : null),
+        h('div', {}, weekCard, insightBox, h('div', { class: 'row sp', style: 'margin:18px 2px 10px' }, h('h3', { class: 'sec-h' }, 'Updates'), S.notes.unread ? h('span', { class: 'badge s-attn' }, S.notes.unread + ' new') : null),
           notes.length ? notes.map(noteItem) : emptyState('bell', 'Approvals, remarks from the admin and weekly report notices show up here.'),
           S.notes.notifications.length > 5 && h('button', { class: 'btn ghost sm', onclick: () => go('updates') }, 'All updates'))),
     ],
@@ -645,19 +657,20 @@ function viewWorkspace() {
   const ex = W.exam;
   const title = shortCls(ex.class_name, ex.section) + ' · ' + (ex.combined ? ex.subjects.join(' + ') : ex.subjects[0]);
   const seg = h('div', { class: 'seg' },
-    h('button', { class: W.mode === 'card' ? 'on' : '', 'aria-label': 'Card view', onclick: () => { W.mode = 'card'; rebuildList(); viewWorkspace(); } }, 'Cards'),
-    h('button', { class: W.mode === 'table' ? 'on' : '', 'aria-label': 'Table view', onclick: () => { W.mode = 'table'; rebuildList(); viewWorkspace(); } }, 'Table'));
+    h('button', { class: W.mode === 'card' ? 'on' : '', 'aria-label': 'Card view', onclick: () => { W.mode = 'card'; rebuildList(); viewWorkspace(); } }, h('span', { class: 'lg' }, 'Cards'), h('span', { class: 'sh' }, icon('card'))),
+    h('button', { class: W.mode === 'table' ? 'on' : '', 'aria-label': 'Table view', onclick: () => { W.mode = 'table'; rebuildList(); viewWorkspace(); } }, h('span', { class: 'lg' }, 'Table'), h('span', { class: 'sh' }, icon('table'))));
   const ctx = h('div', { class: 'ctx' },
     h('div', { class: 'row', style: 'flex-wrap:nowrap' }, h('button', { class: 'icon-btn', 'aria-label': 'Back', onclick: leaveWorkspace }, icon('back')),
       h('div', { class: 'grow' }, h('div', { class: 't', title: ex.label }, title), h('div', { class: 'st2' }, ex.sub_type + (ex.topic ? ' · ' + ex.topic : '') + ' · ' + fmtDate(ex.date) + ' · out of ' + ex.max_total + (W.locked ? '' : ' · saved on this device'))),
       h('div', { class: 'p', id: 'prog' })),
     h('div', { class: 'row sp', style: 'margin-top:10px' }, seg,
       h('div', { class: 'row', style: 'gap:6px' },
-        // on a phone History and Print are icons, so the row still fits beside Cards / Table
+        // on a phone Cards / Table, History, Print and Change split are icons, so the whole row fits on one line
         h('button', { class: 'pill sm ib', 'aria-label': 'History', title: 'History', onclick: () => showTimeline() }, h('span', { class: 'lg' }, 'History'), h('span', { class: 'sh' }, icon('clock'))),
         h('button', { class: 'pill sm ib', id: 'printbtn', 'aria-label': 'Print or save as PDF', title: 'Print or save as PDF', onclick: printMarksheet }, h('span', { class: 'lg' }, 'Print / PDF'), h('span', { class: 'sh' }, icon('printer'))),
         W.locked ? null : [
-          h('button', { class: 'pill sm', onclick: changeSplit }, 'Change split'),
+          // only the teacher who started the test (or an admin) may change its split; the server checks this too
+          (isAdmin() || ex.owner_id === S.me.id) && h('button', { class: 'pill sm ib', id: 'splitbtn', 'aria-label': 'Change split', title: 'Change how the marks are split', onclick: changeSplit }, h('span', { class: 'lg' }, 'Change split'), h('span', { class: 'sh' }, icon('split'))),
           h('button', { class: 'pill sm', id: 'savebtn', onclick: () => saveDraft(false) }, 'Saved'),
           h('button', { class: 'btn sm', id: 'lockbtn', onclick: finalize }, h('span', { class: 'lg' }, 'Lock & send to admin'), h('span', { class: 'sh' }, 'Lock'))])));
   const qIn = h('input', { type: 'search', placeholder: 'Jump to roll no., admission no. or name', value: W.q, oninput: (e) => { W.q = e.target.value; W.idx = 0; rebuildList(); renderBody(); } });
@@ -1181,8 +1194,7 @@ function eventDetail(ev) {
     case 'created': return (d.subjects || []).join(', ') + ' · out of ' + d.max_total + (d.split ? ' (' + d.components.map((c) => c.name + ' ' + c.max).join(' + ') + ')' : '');
     case 'draft_saved': case 'draft_updated': return d.entries_total + ' marks stored';
     case 'approved': return 'Counts in the parents\' weekly report';
-    case 'returned': return d.note + (d.allow_split ? ' (teacher may change the split)' : '');
-    case 'remark': return d.note;
+    case 'returned': case 'remark': return d.note;
     case 'split_changed': return (d.split ? d.components.map((c) => c.name + ' ' + c.max).join(' + ') : 'one total, out of ' + d.max_total) + (d.entries_cleared ? ' · ' + d.entries_cleared + ' entered marks cleared' : '');
     case 'locked': return d.graded + ' marked · ' + d.absent + ' AB · ' + d.exempt + ' EX' + (d.average != null ? ' · average ' + d.average + ' / ' + d.max_total : '');
     case 'correction_requested': return 'Roll ' + d.roll_no + ' ' + d.student + ' (' + d.subject + '): ' + d.old + ' → ' + d.new + ' · ' + d.reason;
@@ -1420,7 +1432,7 @@ async function pgAdminClasses() {
   shellMount({ title: 'Classes', sub: 'Rosters pulled from Frappe student groups', content: h('div', { class: 'card' }, d.classes.length === 0 ? emptyState('school', 'No classes yet. Pull the roster from Frappe to fill them in.', h('button', { class: 'btn sm', onclick: (e) => runMasterSync(e.target) }, 'Sync roster now')) :
     h('div', { class: 'tscroll' }, h('table', { class: 'tbl' }, h('thead', {}, h('tr', {}, ['Class', 'Section', 'Students', 'Subjects staffed', 'Teachers', 'Open', 'Locked', ''].map((x) => h('th', {}, x)))),
       h('tbody', {}, d.classes.map((g) => h('tr', {}, h('td', {}, h('b', {}, g.class_name)), h('td', {}, g.section || '—'), h('td', {}, g.students), h('td', {}, g.subjects), h('td', {}, g.teachers), h('td', {}, g.drafts), h('td', {}, g.locked),
-        h('td', {}, h('button', { class: 'btn sm ghost', onclick: () => { A.class_name = g.class_name; A.section = g.section; go('a/allocations'); } }, 'Assign teachers')))))))) });
+        h('td', {}, h('button', { class: 'btn sm ghost', onclick: () => { A.class_name = g.class_name; A.section = g.section; go('a/allocations'); } }, 'Assign teachers'), ' ', h('button', { class: 'btn sm ghost', onclick: () => { INS.tab = 'classes'; go('a/insights'); } }, 'Insights')))))))) });
 }
 async function pgAdminAllocations() {
   const scope = await api('GET', '/scope');
@@ -1627,6 +1639,137 @@ async function allocEditor(holder, u, scope) {
   }), h('button', { class: 'btn', style: 'margin-top:10px', onclick: async () => {
     const allocations = [...sel].map((k) => { const [class_name, section, subject] = k.split('\x00'); return { class_name, section, subject }; });
     try { await api('PUT', '/admin/users/' + u.id + '/allocations', { allocations }); toast('Allocations saved'); render(); } catch (e) { toast(e.message, true); } } }, 'Save allocations')));
+}
+// ---------- insights: teaching effectiveness, marking turnaround, test quality, subjects and parent engagement ----------
+const INS = { tab: 'teachers', days: 30 };
+const FLAG = { too_easy: 'Too easy', too_hard: 'Too hard', low_spread: 'Marks bunched together', weak_discrimination: 'Does not separate strong from weak', many_zeros: 'Many zeros', high_absence: 'High absence' };
+const VERDICT = { above: ['Above typical', 's-done'], typical: ['Typical', ''], below: ['Below typical', 's-attn'], too_few_marks: ['Too few marks yet', 'mute'] };
+const nn = (v, suf = '') => (v === null || v === undefined ? '—' : v + suf);
+const sg = (v, suf = '') => (v === null || v === undefined ? '—' : (v > 0 ? '+' : '') + v + suf);
+const vBadge = (v) => { const [t, c] = VERDICT[v] || VERDICT.too_few_marks; return h('span', { class: 'badge ' + c }, t); };
+const flagChips = (fl) => h('div', { class: 'chips' }, fl.map((f) => h('span', { class: 'chip on', style: 'cursor:default' }, FLAG[f] || f)));
+const daysPills = (cur, on) => h('div', { class: 'pills', role: 'group', 'aria-label': 'Period' }, [7, 30, 90].map((d) => h('button', { class: 'pill sm' + (cur === d ? ' on' : ''), onclick: () => on(d) }, 'Last ' + d + ' days')));
+const statLine = (label, value, hint) => h('div', { style: 'display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid var(--line)' }, h('span', { class: 'mute' }, label), h('b', { title: hint || '' }, value));
+
+// A teacher's own numbers, on their Today screen. Only that teacher's own data.
+async function teacherInsightCard(box) {
+  let d; try { d = await api('GET', '/insights/me?days=' + INS.days); } catch (_) { return; }
+  const m = d.me;
+  if (!m || (!m.effectiveness.scored_marks && !m.turnaround.tests)) return fill(box, h('div', { class: 'card', id: 'my-insights' }, h('h3', {}, 'My teaching'), emptyState('chart', 'Your numbers appear here once your first test is approved.')));
+  const e = m.effectiveness, t = m.turnaround, q = m.test_quality;
+  const worst = (d.tests || []).filter((x) => x.verdict === 'review').slice(0, 3);
+  fill(box, h('div', { class: 'card', id: 'my-insights' }, h('div', { class: 'row sp' }, h('h3', { style: 'margin:0' }, 'My teaching'), daysPills(INS.days, (x) => { INS.days = x; teacherInsightCard(box); })),
+    h('div', { style: 'margin-top:10px' },
+      h('div', { class: 'row sp' }, h('b', {}, 'How my students do'), vBadge(e.verdict)),
+      statLine('Average in my subjects', nn(e.avg_pct, '%')),
+      statLine('Against the class in the same subject', sg(e.vs_class_pct, ' pts'), 'My average minus the average of every section of that class'),
+      statLine('Against students\' other subjects', sg(e.value_add_pts, ' pts'), 'Points my students score above or below their own average in other subjects'),
+      e.verdict === 'too_few_marks' && h('div', { class: 'small mute', style: 'margin-top:6px' }, 'This is judged once there are ' + e.min_marks + ' marks. So far: ' + e.scored_marks + '.'),
+      h('div', { class: 'row sp', style: 'margin-top:14px' }, h('b', {}, 'Marking turnaround')),
+      statLine('Median days from test to locked sheet', nn(t.median_days_to_lock), 'Target: within ' + t.target_days + ' days'),
+      statLine('Locked within ' + t.target_days + ' days', nn(t.on_time_pct, '%')),
+      statLine('Old drafts still open', t.stale_drafts || '0'),
+      h('div', { class: 'row sp', style: 'margin-top:14px' }, h('b', {}, 'Test quality')),
+      statLine('Tests worth a second look', q.flagged + ' of ' + q.tests),
+      statLine('Average spread of marks', nn(q.avg_std_dev, ' pts'), 'Higher means the test separates students better'),
+      worst.length > 0 && h('div', { style: 'margin-top:10px' }, worst.map((x) => h('div', { class: 'li', style: 'display:block' }, h('b', {}, x.class + (x.section ? '-' + x.section : '') + ' · ' + x.subject + ' · ' + x.test), h('div', { class: 'small mute' }, insDate(x.date)), flagChips(x.flags)))))));
+}
+const insDate = (d) => (d ? new Date(d + 'T00:00').toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) : '');
+
+async function pgAdminInsights() {
+  const body = h('div'), head = h('div');
+  const tabs = [['teachers', 'Teachers'], ['classes', 'Classes'], ['tests', 'Tests to review']];
+  const draw = async () => {
+    fill(head, h('div', { class: 'row sp', style: 'flex-wrap:wrap;gap:10px' }, h('div', { class: 'pills', role: 'tablist' }, tabs.map(([k, l]) => h('button', { class: 'pill' + (INS.tab === k ? ' on' : ''), role: 'tab', id: 'ins-' + k, onclick: () => { INS.tab = k; draw(); } }, l))), daysPills(INS.days, (d) => { INS.days = d; draw(); })));
+    fill(body, h('div', { class: 'mute', style: 'padding:20px' }, 'Loading…'));
+    try {
+      if (INS.tab === 'classes') fill(body, await insightClasses());
+      else { const d = await api('GET', '/admin/insights/teachers?days=' + INS.days); fill(body, INS.tab === 'teachers' ? insightTeachers(d) : insightTests(d)); }
+    } catch (e) { fill(body, h('div', { class: 'banner bad' }, e.message)); }
+  };
+  shellMount({ title: 'Insights', sub: 'How teaching, tests and parents are doing. Approved tests only.', content: [head, body] });
+  draw();
+}
+function insightTeachers(d) {
+  const s = d.school, r = d.rules;
+  return [
+    h('div', { class: 'tiles2', style: 'margin:12px 0' }, statCard('chart', nn(s.avg_pct, '%'), 'School average', 'approved tests'), statCard('clock', nn(s.median_days_to_lock), 'Median days to lock', 'target ' + r.lock_target_days), statCard('list', s.sheets_to_review + ' of ' + s.sheets, 'Tests to review', 'see the Tests tab', s.sheets_to_review ? 'warn' : '')),
+    h('div', { class: 'card' }, h('h3', {}, 'Teachers'), d.teachers.length === 0 ? emptyState('teacher', 'No tests in this period yet.') :
+      h('div', { class: 'tscroll' }, h('table', { class: 'tbl', id: 'ins-teachers' }, h('thead', {}, h('tr', {}, ['Teacher', 'Marks', 'Average', 'Vs class', 'Vs own other subjects', 'Days to lock', 'On time', 'Waiting', 'Tests to review'].map((x) => h('th', {}, x)))),
+        h('tbody', {}, d.teachers.map((t) => {
+          const e = t.effectiveness, u = t.turnaround, q = t.test_quality;
+          return h('tr', { 'data-teacher': t.teacher }, h('td', {}, h('b', {}, t.teacher || 'Unknown'), h('div', { class: 'small mute' }, t.assignments.slice(0, 3).join(', ') + (t.assignments.length > 3 ? ' +' + (t.assignments.length - 3) : ''))),
+            h('td', {}, e.scored_marks), h('td', {}, nn(e.avg_pct, '%'), e.delta_avg_pct != null && h('div', { class: 'small mute' }, sg(e.delta_avg_pct) + ' vs before')),
+            h('td', {}, sg(e.vs_class_pct)), h('td', {}, sg(e.value_add_pts), h('div', {}, vBadge(e.verdict))),
+            h('td', {}, nn(u.median_days_to_lock)), h('td', {}, nn(u.on_time_pct, '%')),
+            h('td', {}, (u.pending_approval ? u.pending_approval + ' with admin' : '') + (u.stale_drafts ? (u.pending_approval ? ' · ' : '') + u.stale_drafts + ' old draft' + (u.stale_drafts > 1 ? 's' : '') : '') || '—'),
+            h('td', {}, q.tests ? q.flagged + ' of ' + q.tests : '—'));
+        })))),
+      h('div', { class: 'small mute', style: 'margin-top:10px;line-height:1.6' }, '"Vs class" is the teacher\'s average minus the average of every section of that class in the same subject. "Vs own other subjects" is how far the same students score above or below their own average elsewhere, which cancels out strong or weak classes. Both need ' + r.effectiveness_min_marks + ' marks before they are judged. This is a prompt for a conversation, not a grade.')),
+  ];
+}
+function insightTests(d) {
+  return h('div', { class: 'card' }, h('h3', {}, 'Tests to review (' + d.tests.filter((x) => x.verdict === 'review').length + ')'),
+    d.tests.length === 0 ? emptyState('list', 'No tests in this period yet.') : h('div', { class: 'tscroll' }, h('table', { class: 'tbl', id: 'ins-tests' }, h('thead', {}, h('tr', {}, ['Test', 'Teacher', 'Date', 'Marks', 'Average', 'Spread', 'Zeros', 'Separates', 'Notes'].map((x) => h('th', {}, x)))),
+      h('tbody', {}, d.tests.slice(0, 120).map((x) => h('tr', {}, h('td', {}, h('b', {}, x.class + (x.section ? '-' + x.section : '') + ' · ' + x.subject), h('div', { class: 'small mute' }, x.test)), h('td', {}, x.teacher), h('td', {}, insDate(x.date)), h('td', {}, x.scored + (x.absent ? ' (+' + x.absent + ' absent)' : '')),
+        h('td', {}, nn(x.avg_pct, '%')), h('td', {}, nn(x.std_dev)), h('td', {}, nn(x.zeros_pct, '%')), h('td', {}, nn(x.discrimination)), h('td', {}, x.flags.length ? flagChips(x.flags) : h('span', { class: 'mute' }, 'Fine'))))))),
+    h('div', { class: 'small mute', style: 'margin-top:10px;line-height:1.6' }, '"Separates" shows whether students who do well here also do well in their other tests (1 = always, 0 = no link). Flags: average above ' + d.rules.too_easy_avg_pct + '% (too easy) or below ' + d.rules.too_hard_avg_pct + '% (too hard), spread under ' + d.rules.low_spread_std_dev + ' points, separation under ' + d.rules.weak_discrimination + ', ' + d.rules.many_zeros_pct + '% zeros, ' + d.rules.high_absence_pct + '% absent.'));
+}
+async function insightClasses() {
+  const d = await api('GET', '/admin/insights/classes?days=' + INS.days);
+  if (!d.classes.length) return h('div', { class: 'card' }, emptyState('school', 'No classes with approved tests or weekly reports in this period yet.'));
+  return d.classes.map((c) => {
+    const e = c.engagement;
+    return h('div', { class: 'card', 'data-class': c.class }, h('div', { class: 'row sp', style: 'flex-wrap:wrap;gap:8px' }, h('h3', { style: 'margin:0' }, c.class), h('span', { class: 'small mute', style: 'font-weight:700' }, 'Average ' + nn(c.avg_pct, '%'))),
+      h('div', { class: 'tiles2', style: 'margin:12px 0' },
+        statCard('report', nn(e.seen_pct, '%'), 'Parents who opened the weekly report', e.reports_sent ? e.reports_seen + ' of ' + e.reports_sent + ' reports' + (e.delta_pct != null ? ' · ' + sg(e.delta_pct) + ' pts vs before' : '') : 'No weekly report sent in this period'),
+        statCard('users', e.parents_signed_in_30d + ' of ' + e.students, 'Families signed in, last 30 days', e.students_never_seen + ' have not opened any report')),
+      c.subjects.length === 0 ? h('div', { class: 'small mute' }, 'No approved marks in this period.') : h('div', { class: 'tscroll' }, h('table', { class: 'tbl' }, h('thead', {}, h('tr', {}, ['Subject', 'Average', 'Vs class average', 'Vs students\' other subjects', 'Gap between sections', 'Change', 'Teachers'].map((x) => h('th', {}, x)))),
+        h('tbody', {}, c.subjects.map((s) => h('tr', {}, h('td', {}, h('b', {}, s.subject)), h('td', {}, nn(s.avg_pct, '%')), h('td', {}, sg(s.vs_class_pct)), h('td', {}, sg(s.value_add_pts), h('div', {}, vBadge(s.verdict))), h('td', {}, nn(s.section_gap_pts)), h('td', {}, sg(s.delta_pct)), h('td', {}, s.teachers.join(', ') || '—')))))));
+  });
+}
+// ---------- API keys: other school systems read approved marks with these ----------
+async function pgAdminApi() {
+  const d = await api('GET', '/admin/api-keys');
+  const base = location.origin;
+  const shown = h('div'), list = h('div');
+  const reload = () => api('GET', '/admin/api-keys').then((x) => draw(x.keys));
+  const name = h('input', { id: 'key-name', placeholder: 'e.g. School app', style: 'min-width:220px' });
+  const classes = h('input', { id: 'key-classes', placeholder: 'All classes (or e.g. Grade 8, Grade 9)', style: 'flex:1;min-width:220px' });
+  const sel = new Set(d.scopes);
+  const help = { 'marks:read': 'marks and test lists', 'analytics:read': 'summaries, ranks, comparisons', 'students:read': 'student list', 'pii:read': 'names and parent mobile numbers', 'links:create': 'one-click parent links' };
+  const chips = h('div', { class: 'chips', style: 'margin-top:8px' });
+  const drawChips = () => fill(chips, d.scopes.map((s) => h('button', { type: 'button', class: 'chip' + (sel.has(s) ? ' on' : ''), title: help[s], onclick: () => { sel.has(s) ? sel.delete(s) : sel.add(s); drawChips(); } }, s)));
+  drawChips();
+  const create = async (e) => {
+    e.target.disabled = true;
+    try {
+      const r = await api('POST', '/admin/api-keys', { name: name.value, scopes: [...sel], classes: classes.value.split(',').map((c) => c.trim()).filter(Boolean) });
+      fill(shown, h('div', { class: 'banner ok', id: 'new-key' }, h('b', {}, 'Copy this key now. It is shown only once.'), h('div', { style: 'margin:8px 0' }, h('code', { id: 'new-key-text', style: 'word-break:break-all;font-size:.95rem' }, r.key)),
+        h('button', { class: 'btn sm', onclick: () => { navigator.clipboard && navigator.clipboard.writeText(r.key); toast('Key copied'); } }, 'Copy key')));
+      name.value = ''; await reload();
+    } catch (x) { toast(x.message, true); }
+    e.target.disabled = false;
+  };
+  const draw = (keys) => fill(list, keys.length === 0 ? emptyState('layers', 'No keys yet. Create one for the school app above.') : h('div', { class: 'tscroll' }, h('table', { class: 'tbl' },
+    h('thead', {}, h('tr', {}, ['Name', 'Key', 'Can read', 'Classes', 'Last used', 'Calls (24h)', ''].map((t) => h('th', {}, t)))),
+    h('tbody', {}, keys.map((k) => h('tr', { class: k.revoked_at ? 'mute' : '' }, h('td', {}, h('b', {}, k.name), h('div', { class: 'small mute' }, 'by ' + k.created_by)), h('td', {}, h('code', {}, k.prefix + '…')),
+      h('td', {}, k.scopes.join(', ')), h('td', {}, k.classes.length ? k.classes.join(', ') : 'All'), h('td', {}, k.last_used_at ? fmtTs(k.last_used_at) : 'never'),
+      h('td', {}, k.calls_24h + (k.errors_24h ? ' (' + k.errors_24h + ' errors)' : '')),
+      h('td', {}, k.revoked_at ? h('span', { class: 'badge s-attn' }, 'revoked') : h('button', { class: 'btn sm ghost', onclick: async () => { if (!(await ask('Revoke "' + k.name + '"?', 'Anything using this key stops working at once. This cannot be undone.', 'Revoke'))) return; try { await api('POST', '/admin/api-keys/' + k.id + '/revoke', {}); toast('Key revoked'); reload(); } catch (x) { toast(x.message, true); } } }, 'Revoke'))))))));
+  draw(d.keys);
+  shellMount({ title: 'API keys', sub: 'Let another school system read approved marks', content: [
+    h('div', { class: 'card' }, h('h3', {}, 'New key'), h('div', { class: 'small mute', style: 'margin-bottom:10px' }, 'Keys can only be made here. Only approved tests are ever shared; drafts are not.'),
+      h('div', { class: 'row', style: 'gap:10px;flex-wrap:wrap' }, name, classes), chips,
+      h('div', { style: 'margin-top:12px' }, h('button', { class: 'btn', id: 'key-create', onclick: create }, 'Create key')), shown),
+    h('div', { class: 'card' }, h('h3', {}, 'Keys'), list),
+    h('div', { class: 'card' }, h('h3', {}, 'How to call it'),
+      h('pre', { class: 'small', style: 'white-space:pre-wrap;margin:0' }, 'curl -H "Authorization: Bearer <key>" \\\n  "' + base + '/v1/students/ADM2020001/summary?days=7"\n\n' +
+        'GET /v1/students/{admission_no}/marks         every approved mark\nGET /v1/students/{admission_no}/summary       averages, rank in class, previous-period comparison\n' +
+        'GET /v1/classes/{class}/summary               add include=students; section= to narrow\nGET /v1/school/summary                         add include=teachers,matrix\n' +
+        'GET /v1/exams?approved_since=<time>           what was approved since your last visit\nGET /v1/students                             roster with parent contacts\nPOST /v1/links {"admission_no":"…"}           one-click parent link\n\n' +
+        'Filters: days= or from=&to=, subject=, category=, section=, fields=, include=, limit=, cursor=, format=csv, compare=none')),
+  ] });
 }
 async function pgAdminSync() {
   const o = S.counts; let last = o.last_master_result;
@@ -1980,7 +2123,7 @@ function viewParentLogin() {
 
 // ---------- boot ----------
 async function boot() {
-  if (rawRoute().startsWith('parent')) return viewParent();
+  if (isParentRoute()) return viewParentEntry();
   try { const me = await cachedGet('/me'); S.me = me.user; S.data = me; render(); syncStashes(); } catch (e) { viewLogin(); }
 }
 window.addEventListener('beforeunload', () => { if (W && W.dirty && W.dirty.size) stash(); });

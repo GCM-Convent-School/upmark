@@ -61,6 +61,31 @@ r = await A('POST', '/exams', { ...G8, category: 'Summative', sub_type: 'SA1', d
 ok(r.status === 409, 'Blocked again at two drafts');
 r = await A('DELETE', '/exams/' + math10); ok(r.status === 200, 'Cleanup draft');
 
+console.log('Change the marks split on a draft');
+r = await A('POST', '/exams', { ...G8, category: 'Formative', sub_type: 'FA2', date: today, subjects: ['Hindi'], max_total: 20 });
+ok(r.status === 201, 'Create Grade 8-A Hindi test out of 20'); const rs = r.data.exam_id;
+const rsRoster = (await A('GET', '/exams/' + rs)).data.roster;
+const rsEntry = (sid, comps, status = '') => ({ student_id: sid, subject: 'Hindi', status, comps });
+r = await A('PUT', '/exams/' + rs + '/marks', { entries: [rsEntry(rsRoster[0].id, [15]), rsEntry(rsRoster[1].id, [], 'AB'), rsEntry(rsRoster[2].id, [12])] });
+ok(r.status === 200, 'Enter two marks and one absent');
+const parts = { split: true, components: [{ name: 'Written', max: 15 }, { name: 'Oral', max: 5 }] };
+r = await B('PUT', '/exams/' + rs + '/split', parts);
+ok(r.status === 403, 'Teacher B (also teaches Grade 8-A Hindi) cannot change Teacher A\'s split (403)');
+ok((await A('PUT', '/exams/' + rs + '/split', { split: true, components: [{ name: 'Written', max: 20 }] })).status === 400, 'A split with only one part is refused (400)');
+ok((await A('PUT', '/exams/' + rs + '/split', { split: false, max_total: 0 })).status === 400, 'A total of 0 is refused (400)');
+r = await A('PUT', '/exams/' + rs + '/split', parts);
+ok(r.status === 200 && r.data.entries_cleared === 2, 'Owner splits it into Written 15 + Oral 5; 2 entered marks cleared');
+let rsEx = (await A('GET', '/exams/' + rs)).data;
+ok(rsEx.exam.split && rsEx.exam.max_total === 20 && rsEx.exam.components.map((c) => c.name + ' ' + c.max).join(', ') === 'Written 15, Oral 5', 'Test now has two parts, total 20');
+ok(rsEx.entries.length === 1 && rsEx.entries[0].status === 'AB' && rsEx.entries[0].comps.length === 2 && rsEx.entries[0].comps.every((c) => c == null), 'Only the absent mark stays, with blank parts');
+r = await A('PUT', '/exams/' + rs + '/marks', { entries: [rsEntry(rsRoster[0].id, [12, 4])] });
+ok(r.status === 200 && (await A('GET', '/exams/' + rs)).data.entries.find((e) => e.student_id === rsRoster[0].id).total === 16, 'Marks entered by part after the change: 12 + 4 = 16');
+const rsTl = (await A('GET', '/exams/' + rs + '/timeline')).data.events.filter((e) => e.kind === 'split_changed');
+ok(rsTl.length === 1 && rsTl[0].detail.entries_cleared === 2 && rsTl[0].detail.old_max_total === 20 && rsTl[0].detail.components.length === 2, 'History records the old and new split and how many marks were cleared');
+r = await admin('PUT', '/exams/' + rs + '/split', { split: false, max_total: 25 });
+ok(r.status === 200 && r.data.entries_cleared === 1 && (await A('GET', '/exams/' + rs)).data.exam.max_total === 25, 'Admin can change it back to one total out of 25');
+ok((await A('DELETE', '/exams/' + rs)).status === 200, 'Cleanup draft');
+
 console.log('CBSE split + sanity gate');
 r = await A('POST', '/exams', { ...G8, category: 'Summative', sub_type: 'SA1', date: today, subjects: ['Mathematics'], split: true, components: [{ name: 'Theory', max: 80 }, { name: 'Practical', max: 20 }] });
 ok(r.status === 201, 'Create Theory(80)+Practical(20) test'); const split = r.data.exam_id;
@@ -89,6 +114,7 @@ r = await put(roster[n - 1].id, [], 'AB'); ok(r.status === 200, 'Mark last stude
 r = await A('POST', '/exams/' + split + '/finalize', {}); ok(r.status === 200 && r.data.stats.absent === 1, 'Finalize succeeds');
 r = await put(roster[0].id, [1, 1]); ok(r.status === 409, 'Locked test rejects further saves');
 ok((await A('DELETE', '/exams/' + split)).status === 409, 'Locked test cannot be deleted');
+ok((await A('PUT', '/exams/' + split + '/split', { split: false, max_total: 100 })).status === 409, 'Locked test cannot have its split changed');
 
 console.log('ERP sync (locked -> approved -> pushed)');
 ok((await admin('POST', '/admin/exams/' + split + '/approve', {})).status === 200, 'Admin approves the locked sheet (marks reach Frappe only after approval)');

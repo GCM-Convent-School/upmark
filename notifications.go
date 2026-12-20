@@ -66,10 +66,7 @@ func (a *App) apiNotificationsRead(w http.ResponseWriter, r *http.Request, u *Us
 func (a *App) adminExamNote(w http.ResponseWriter, r *http.Request, u *User) error {
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	action := r.PathValue("action")
-	var in struct {
-		Note       string
-		AllowSplit bool `json:"allow_split"`
-	}
+	var in struct{ Note string }
 	if err := decode(r, &in); err != nil {
 		return err
 	}
@@ -104,17 +101,13 @@ func (a *App) adminExamNote(w http.ResponseWriter, r *http.Request, u *User) err
 		if in.Note == "" {
 			return bad("Tell the teacher what to fix")
 		}
-		if _, err := tx.Exec(`UPDATE exams SET status='draft', locked_at=NULL, locked_by=NULL, restructure_ok=? WHERE id=? AND status='locked' AND approved_at=''`, b2i(in.AllowSplit), id); err != nil {
+		if _, err := tx.Exec(`UPDATE exams SET status='draft', locked_at=NULL, locked_by=NULL WHERE id=? AND status='locked' AND approved_at=''`, id); err != nil {
 			return err
 		}
-		if err := addTimeline(tx, id, u.Name, "returned", map[string]any{"note": in.Note, "allow_split": in.AllowSplit}); err != nil {
+		if err := addTimeline(tx, id, u.Name, "returned", map[string]any{"note": in.Note}); err != nil {
 			return err
 		}
-		body := in.Note
-		if in.AllowSplit {
-			body += " (You can also change how the marks are split: use \"Change split\" on the sheet.)"
-		}
-		if err := notify(tx, e.OwnerID, "returned", "Sent back: "+e.Label, body, id); err != nil {
+		if err := notify(tx, e.OwnerID, "returned", "Sent back: "+e.Label, in.Note, id); err != nil {
 			return err
 		}
 	case "nudge":

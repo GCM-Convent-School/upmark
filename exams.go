@@ -45,7 +45,6 @@ type Exam struct {
 	LockedAt     string      `json:"locked_at"`
 	ApprovedAt   string      `json:"approved_at"`
 	ParentsSent  string      `json:"parents_sent_at"`
-	Restructure  bool        `json:"restructure_ok"` // admin sent the sheet back and let the teacher change the split
 	Subjects     []string    `json:"subjects"`
 	Components   []Component `json:"components"`
 	Label        string      `json:"label"`
@@ -110,6 +109,7 @@ func (a *App) routes(mux *http.ServeMux) {
 	a.recoverRoutes(mux)
 	a.instructorRoutes(mux)
 	a.adminRoutes(mux)
+	a.apiV1Routes(mux)
 }
 
 // ---------- scope ----------
@@ -277,16 +277,16 @@ func (a *App) listExams(where string, args ...any) ([]Exam, error) {
 
 func (a *App) loadExam(id int64) (*Exam, error) {
 	e := &Exam{}
-	var combined, split, restructure int
+	var combined, split int
 	var locked sql.NullString
 	err := a.db.QueryRow(`SELECT e.id,e.class_name,e.section,e.student_group,e.category,e.sub_type,e.exam_date,e.topic,e.combined,e.split,
-		e.max_total,e.status,e.owner_id,COALESCE(u.name,''),e.created_at,e.locked_at,e.approved_at,e.parents_sent_at,e.restructure_ok FROM exams e LEFT JOIN users u ON u.id=e.owner_id WHERE e.id=?`, id).
+		e.max_total,e.status,e.owner_id,COALESCE(u.name,''),e.created_at,e.locked_at,e.approved_at,e.parents_sent_at FROM exams e LEFT JOIN users u ON u.id=e.owner_id WHERE e.id=?`, id).
 		Scan(&e.ID, &e.ClassName, &e.Section, &e.StudentGroup, &e.Category, &e.SubType, &e.Date, &e.Topic, &combined, &split,
-			&e.MaxTotal, &e.Status, &e.OwnerID, &e.OwnerName, &e.CreatedAt, &locked, &e.ApprovedAt, &e.ParentsSent, &restructure)
+			&e.MaxTotal, &e.Status, &e.OwnerID, &e.OwnerName, &e.CreatedAt, &locked, &e.ApprovedAt, &e.ParentsSent)
 	if err != nil {
 		return nil, err
 	}
-	e.Combined, e.Split, e.LockedAt, e.Restructure = combined == 1, split == 1, locked.String, restructure == 1
+	e.Combined, e.Split, e.LockedAt = combined == 1, split == 1, locked.String
 	e.Subjects = []string{}
 	rows, err := a.db.Query(`SELECT subject FROM exam_subjects WHERE exam_id=? ORDER BY subject`, id)
 	if err != nil {
@@ -908,7 +908,7 @@ func (a *App) apiFinalize(w http.ResponseWriter, r *http.Request, u *User) error
 		return err
 	}
 	defer tx.Rollback()
-	res, err := tx.Exec(`UPDATE exams SET status='locked', locked_at=?, locked_by=?, restructure_ok=0 WHERE id=? AND status='draft'`, nowStr(), u.ID, e.ID)
+	res, err := tx.Exec(`UPDATE exams SET status='locked', locked_at=?, locked_by=? WHERE id=? AND status='draft'`, nowStr(), u.ID, e.ID)
 	if err != nil {
 		return err
 	}

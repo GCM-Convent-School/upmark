@@ -1,0 +1,2286 @@
+{
+ "openapi": "3.0.3",
+ "info": {
+  "title": "UpMark API",
+  "version": "1.0.0",
+  "description": "Read approved marks and analytics from GCM UpMark, the marks-entry app, from another school system. Only tests the school has approved are ever returned. Keys are created by an administrator in UpMark under Admin → API keys."
+ },
+ "servers": [
+  {
+   "url": "/",
+   "description": "This UpMark server"
+  }
+ ],
+ "tags": [
+  {
+   "name": "Account"
+  },
+  {
+   "name": "Students"
+  },
+  {
+   "name": "Class and school"
+  },
+  {
+   "name": "Tests"
+  },
+  {
+   "name": "Insights"
+  },
+  {
+   "name": "Parent links"
+  }
+ ],
+ "security": [
+  {
+   "ApiKey": []
+  }
+ ],
+ "paths": {
+  "/v1/whoami": {
+   "get": {
+    "tags": [
+     "Account"
+    ],
+    "summary": "Check a key",
+    "operationId": "whoami",
+    "description": "Returns the name, scopes, class limit and rate limit of the key you call with. Needs no scope. Use it to test a key.",
+    "responses": {
+     "200": {
+      "description": "The key",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Envelope"
+        },
+        "example": {
+         "data": {
+          "key": "School app",
+          "scopes": [
+           "marks:read",
+           "analytics:read",
+           "students:read",
+           "pii:read",
+           "links:create"
+          ],
+          "classes": null,
+          "rate_per_min": 120
+         },
+         "meta": {
+          "generated_at": "2026-12-14T09:30:00Z",
+          "data_through": "2026-12-14T09:12:41Z"
+         }
+        }
+       }
+      }
+     },
+     "304": {
+      "description": "Not modified. Sent when `If-None-Match` matches the ETag of the data."
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "429": {
+      "$ref": "#/components/responses/RateLimited"
+     }
+    }
+   }
+  },
+  "/v1/students": {
+   "get": {
+    "tags": [
+     "Students"
+    ],
+    "summary": "List students",
+    "operationId": "listStudents",
+    "x-scope": "students:read",
+    "description": "The roster, with parent contacts when the key has `pii:read`. Ordered by internal id so paging is stable.",
+    "parameters": [
+     {
+      "name": "class",
+      "in": "query",
+      "description": "One class, for example `Grade 8`. A class-limited key must name an allowed class.",
+      "schema": {
+       "type": "string"
+      },
+      "example": "Grade 8"
+     },
+     {
+      "name": "section",
+      "in": "query",
+      "description": "One section",
+      "schema": {
+       "type": "string"
+      },
+      "example": "A"
+     },
+     {
+      "name": "q",
+      "in": "query",
+      "description": "Substring of the admission number (and of the name when the key has `pii:read`).",
+      "schema": {
+       "type": "string"
+      },
+      "example": "ADM2022"
+     },
+     {
+      "name": "active",
+      "in": "query",
+      "description": "`all` includes students who have left. Default is active students only.",
+      "schema": {
+       "type": "string",
+       "enum": [
+        "all"
+       ]
+      }
+     },
+     {
+      "name": "limit",
+      "in": "query",
+      "description": "Page size.",
+      "schema": {
+       "type": "integer"
+      }
+     },
+     {
+      "name": "cursor",
+      "in": "query",
+      "description": "Opaque cursor from `meta.next_cursor` of the previous page.",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "format",
+      "in": "query",
+      "description": "`csv` returns the main table of the endpoint as a CSV file instead of JSON.",
+      "schema": {
+       "type": "string",
+       "enum": [
+        "json",
+        "csv"
+       ]
+      }
+     },
+     {
+      "name": "fields",
+      "in": "query",
+      "description": "Keep only these top-level keys of the result (comma separated). Smaller payload.",
+      "schema": {
+       "type": "string"
+      },
+      "example": "overall,subjects"
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "A page of students",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Envelope"
+        },
+        "example": {
+         "data": {
+          "count": 1,
+          "students": [
+           {
+            "admission_no": "ADM20221011",
+            "roll_no": "1",
+            "class": "Grade 8",
+            "section": "A",
+            "name": "Aditya Sharma",
+            "gender": "Male",
+            "father_name": "Rakesh Sharma",
+            "father_mobile": "9811110007",
+            "mother_name": "Neha Sharma",
+            "mother_mobile": "9711115007",
+            "active": true
+           }
+          ]
+         },
+         "meta": {
+          "generated_at": "2026-12-14T09:30:00Z",
+          "data_through": "2026-12-14T09:12:41Z",
+          "next_cursor": "42"
+         }
+        }
+       }
+      }
+     },
+     "304": {
+      "description": "Not modified. Sent when `If-None-Match` matches the ETag of the data."
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "429": {
+      "$ref": "#/components/responses/RateLimited"
+     }
+    }
+   }
+  },
+  "/v1/students/{adm}/marks": {
+   "get": {
+    "tags": [
+     "Students"
+    ],
+    "summary": "Every approved mark of one student",
+    "operationId": "studentMarks",
+    "x-scope": "marks:read",
+    "description": "One row per test and subject. `status` is empty for a scored mark, `AB` for absent and `EX` for excused. `pct` is the score as a percentage of the test's maximum. With `include=class_avg`, each row also carries the class average % for that test and subject.",
+    "parameters": [
+     {
+      "name": "adm",
+      "in": "path",
+      "description": "Admission number, case-insensitive. Must match exactly one active student.",
+      "schema": {
+       "type": "string"
+      },
+      "required": true,
+      "example": "ADM20221011"
+     },
+     {
+      "name": "days",
+      "in": "query",
+      "description": "Window length in days, ending today. Default 30, max 366. Ignored when from and to are given.",
+      "schema": {
+       "type": "integer",
+       "default": 30
+      },
+      "example": 7
+     },
+     {
+      "name": "from",
+      "in": "query",
+      "description": "Start date, YYYY-MM-DD. Use with `to`.",
+      "schema": {
+       "type": "string"
+      },
+      "example": "2026-12-07"
+     },
+     {
+      "name": "to",
+      "in": "query",
+      "description": "End date, YYYY-MM-DD, inclusive.",
+      "schema": {
+       "type": "string"
+      },
+      "example": "2026-12-14"
+     },
+     {
+      "name": "subject",
+      "in": "query",
+      "description": "Only these subjects. Comma separated, case-insensitive.",
+      "schema": {
+       "type": "string"
+      },
+      "example": "Hindi,Mathematics"
+     },
+     {
+      "name": "category",
+      "in": "query",
+      "description": "Only these test categories or test names (for example `Formative` or `FA1`). Comma separated.",
+      "schema": {
+       "type": "string"
+      },
+      "example": "Formative"
+     },
+     {
+      "name": "include",
+      "in": "query",
+      "description": "`class_avg` adds the class average for every row.",
+      "schema": {
+       "type": "string",
+       "enum": [
+        "class_avg"
+       ]
+      }
+     },
+     {
+      "name": "limit",
+      "in": "query",
+      "description": "Page size.",
+      "schema": {
+       "type": "integer"
+      }
+     },
+     {
+      "name": "cursor",
+      "in": "query",
+      "description": "Opaque cursor from `meta.next_cursor` of the previous page.",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "format",
+      "in": "query",
+      "description": "`csv` returns the main table of the endpoint as a CSV file instead of JSON.",
+      "schema": {
+       "type": "string",
+       "enum": [
+        "json",
+        "csv"
+       ]
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Marks",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Envelope"
+        },
+        "example": {
+         "data": {
+          "student": {
+           "admission_no": "ADM20221011",
+           "roll_no": "1",
+           "class": "Grade 8",
+           "section": "A",
+           "name": "Aditya Sharma",
+           "gender": "Male",
+           "father_name": "Rakesh Sharma",
+           "father_mobile": "9811110007",
+           "mother_name": "Neha Sharma",
+           "mother_mobile": "9711115007"
+          },
+          "period": {
+           "from": "2026-12-08",
+           "to": "2026-12-14",
+           "days": 7
+          },
+          "count": 2,
+          "marks": [
+           {
+            "exam_id": 12,
+            "date": "2026-12-12",
+            "category": "Formative",
+            "test": "FA2",
+            "topic": "",
+            "subject": "Hindi",
+            "status": "",
+            "score": 8,
+            "max": 20,
+            "pct": 40,
+            "tag": "average",
+            "class_avg_pct": 52.3
+           },
+           {
+            "exam_id": 13,
+            "date": "2026-12-12",
+            "category": "Formative",
+            "test": "FA3",
+            "topic": "",
+            "subject": "Mathematics",
+            "status": "AB",
+            "score": null,
+            "max": 20,
+            "pct": null,
+            "tag": null
+           }
+          ]
+         },
+         "meta": {
+          "generated_at": "2026-12-14T09:30:00Z",
+          "data_through": "2026-12-14T09:12:41Z",
+          "next_cursor": ""
+         }
+        }
+       }
+      }
+     },
+     "304": {
+      "description": "Not modified. Sent when `If-None-Match` matches the ETag of the data."
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "429": {
+      "$ref": "#/components/responses/RateLimited"
+     }
+    }
+   }
+  },
+  "/v1/students/{adm}/summary": {
+   "get": {
+    "tags": [
+     "Students"
+    ],
+    "summary": "Summary, rank and comparison for one student",
+    "operationId": "studentSummary",
+    "x-scope": "analytics:read",
+    "description": "Averages overall and per subject, the student's **rank across the whole class** (all sections), percentile, and a comparison with the previous period of the same length. `rank_delta` is positive when the student moved up. `delta_pct` is null when the previous period has no data for that subject.",
+    "parameters": [
+     {
+      "name": "adm",
+      "in": "path",
+      "description": "Admission number, case-insensitive. Must match exactly one active student.",
+      "schema": {
+       "type": "string"
+      },
+      "required": true,
+      "example": "ADM20221011"
+     },
+     {
+      "name": "days",
+      "in": "query",
+      "description": "Window length in days, ending today. Default 30, max 366. Ignored when from and to are given.",
+      "schema": {
+       "type": "integer",
+       "default": 30
+      },
+      "example": 7
+     },
+     {
+      "name": "from",
+      "in": "query",
+      "description": "Start date, YYYY-MM-DD. Use with `to`.",
+      "schema": {
+       "type": "string"
+      },
+      "example": "2026-12-07"
+     },
+     {
+      "name": "to",
+      "in": "query",
+      "description": "End date, YYYY-MM-DD, inclusive.",
+      "schema": {
+       "type": "string"
+      },
+      "example": "2026-12-14"
+     },
+     {
+      "name": "subject",
+      "in": "query",
+      "description": "Only these subjects. Comma separated, case-insensitive.",
+      "schema": {
+       "type": "string"
+      },
+      "example": "Hindi,Mathematics"
+     },
+     {
+      "name": "category",
+      "in": "query",
+      "description": "Only these test categories or test names (for example `Formative` or `FA1`). Comma separated.",
+      "schema": {
+       "type": "string"
+      },
+      "example": "Formative"
+     },
+     {
+      "name": "compare",
+      "in": "query",
+      "description": "Previous-period comparison is on by default. Send `none` to leave it out and shrink the response.",
+      "schema": {
+       "type": "string",
+       "enum": [
+        "none"
+       ]
+      }
+     },
+     {
+      "name": "include",
+      "in": "query",
+      "description": "`series` adds the student's average per day, week or month.",
+      "schema": {
+       "type": "string",
+       "enum": [
+        "series"
+       ]
+      }
+     },
+     {
+      "name": "group_by",
+      "in": "query",
+      "description": "Bucket for `include=series`.",
+      "schema": {
+       "type": "string",
+       "enum": [
+        "day",
+        "week",
+        "month"
+       ],
+       "default": "week"
+      }
+     },
+     {
+      "name": "format",
+      "in": "query",
+      "description": "`csv` returns the main table of the endpoint as a CSV file instead of JSON.",
+      "schema": {
+       "type": "string",
+       "enum": [
+        "json",
+        "csv"
+       ]
+      }
+     },
+     {
+      "name": "fields",
+      "in": "query",
+      "description": "Keep only these top-level keys of the result (comma separated). Smaller payload.",
+      "schema": {
+       "type": "string"
+      },
+      "example": "overall,subjects"
+     },
+     {
+      "name": "exclude",
+      "in": "query",
+      "description": "Drop these top-level keys.",
+      "schema": {
+       "type": "string"
+      },
+      "example": "series"
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Student summary",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Envelope"
+        },
+        "example": {
+         "data": {
+          "scope": {
+           "level": "student",
+           "student": {
+            "admission_no": "ADM20221011",
+            "roll_no": "1",
+            "class": "Grade 8",
+            "section": "A",
+            "name": "Aditya Sharma",
+            "gender": "Male",
+            "father_name": "Rakesh Sharma",
+            "father_mobile": "9811110007",
+            "mother_name": "Neha Sharma",
+            "mother_mobile": "9711115007"
+           }
+          },
+          "period": {
+           "from": "2026-12-08",
+           "to": "2026-12-14",
+           "days": 7
+          },
+          "rank_scope": "class",
+          "overall": {
+           "avg_pct": 65,
+           "tag": "average",
+           "tests": 2,
+           "absent_tests": 0,
+           "class_avg_pct": 61.4,
+           "rank": 12,
+           "of": 35,
+           "percentile": 66
+          },
+          "subjects": [
+           {
+            "subject": "Hindi",
+            "avg_pct": 40,
+            "class_avg_pct": 52.3,
+            "tests": 1,
+            "absent_tests": 0,
+            "tag": "average",
+            "best_pct": 40,
+            "worst_pct": 40,
+            "rank": 30,
+            "of": 35,
+            "delta_pct": -10
+           },
+           {
+            "subject": "Mathematics",
+            "avg_pct": 90,
+            "class_avg_pct": 70.5,
+            "tests": 1,
+            "absent_tests": 0,
+            "tag": "excellent",
+            "best_pct": 90,
+            "worst_pct": 90,
+            "rank": 3,
+            "of": 35,
+            "delta_pct": null
+           }
+          ],
+          "comparison": {
+           "previous_period": {
+            "from": "2026-12-01",
+            "to": "2026-12-07",
+            "avg_pct": 50,
+            "tests": 1,
+            "rank": 25,
+            "of": 35,
+            "delta_pct": 15,
+            "rank_delta": 13
+           }
+          }
+         },
+         "meta": {
+          "generated_at": "2026-12-14T09:30:00Z",
+          "data_through": "2026-12-14T09:12:41Z"
+         }
+        }
+       }
+      }
+     },
+     "304": {
+      "description": "Not modified. Sent when `If-None-Match` matches the ETag of the data."
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "429": {
+      "$ref": "#/components/responses/RateLimited"
+     }
+    }
+   }
+  },
+  "/v1/classes/{class}/summary": {
+   "get": {
+    "tags": [
+     "Class and school"
+    ],
+    "summary": "Summary of one class",
+    "operationId": "classSummary",
+    "x-scope": "analytics:read",
+    "description": "Class average, subject table (with spread, best and worst, change on the previous period), sections, score bands and the share of students Below / Average / Excellent. Add `include=students` for every student ranked best first. Ranks are always across the whole class, even when `section` narrows the view.",
+    "parameters": [
+     {
+      "name": "class",
+      "in": "path",
+      "description": "Class name, any case, for example `Grade 8`.",
+      "schema": {
+       "type": "string"
+      },
+      "required": true,
+      "example": "Grade 8"
+     },
+     {
+      "name": "days",
+      "in": "query",
+      "description": "Window length in days, ending today. Default 30, max 366. Ignored when from and to are given.",
+      "schema": {
+       "type": "integer",
+       "default": 30
+      },
+      "example": 7
+     },
+     {
+      "name": "from",
+      "in": "query",
+      "description": "Start date, YYYY-MM-DD. Use with `to`.",
+      "schema": {
+       "type": "string"
+      },
+      "example": "2026-12-07"
+     },
+     {
+      "name": "to",
+      "in": "query",
+      "description": "End date, YYYY-MM-DD, inclusive.",
+      "schema": {
+       "type": "string"
+      },
+      "example": "2026-12-14"
+     },
+     {
+      "name": "subject",
+      "in": "query",
+      "description": "Only these subjects. Comma separated, case-insensitive.",
+      "schema": {
+       "type": "string"
+      },
+      "example": "Hindi,Mathematics"
+     },
+     {
+      "name": "category",
+      "in": "query",
+      "description": "Only these test categories or test names (for example `Formative` or `FA1`). Comma separated.",
+      "schema": {
+       "type": "string"
+      },
+      "example": "Formative"
+     },
+     {
+      "name": "section",
+      "in": "query",
+      "description": "Narrow the aggregates and the student list to one section. Rank stays class-wide.",
+      "schema": {
+       "type": "string"
+      },
+      "example": "A"
+     },
+     {
+      "name": "compare",
+      "in": "query",
+      "description": "Previous-period comparison is on by default. Send `none` to leave it out and shrink the response.",
+      "schema": {
+       "type": "string",
+       "enum": [
+        "none"
+       ]
+      }
+     },
+     {
+      "name": "include",
+      "in": "query",
+      "description": "`students` adds the ranked student list. `series` adds the class average over time.",
+      "schema": {
+       "type": "string",
+       "enum": [
+        "students",
+        "series"
+       ]
+      }
+     },
+     {
+      "name": "group_by",
+      "in": "query",
+      "description": "Bucket for `include=series`.",
+      "schema": {
+       "type": "string",
+       "enum": [
+        "day",
+        "week",
+        "month"
+       ],
+       "default": "week"
+      }
+     },
+     {
+      "name": "limit",
+      "in": "query",
+      "description": "Page size.",
+      "schema": {
+       "type": "integer"
+      }
+     },
+     {
+      "name": "cursor",
+      "in": "query",
+      "description": "Opaque cursor from `meta.next_cursor` of the previous page.",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "format",
+      "in": "query",
+      "description": "`csv` returns the main table of the endpoint as a CSV file instead of JSON.",
+      "schema": {
+       "type": "string",
+       "enum": [
+        "json",
+        "csv"
+       ]
+      }
+     },
+     {
+      "name": "fields",
+      "in": "query",
+      "description": "Keep only these top-level keys of the result (comma separated). Smaller payload.",
+      "schema": {
+       "type": "string"
+      },
+      "example": "overall,subjects"
+     },
+     {
+      "name": "exclude",
+      "in": "query",
+      "description": "Drop these top-level keys.",
+      "schema": {
+       "type": "string"
+      },
+      "example": "series"
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Class summary",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Envelope"
+        },
+        "example": {
+         "data": {
+          "scope": {
+           "level": "class",
+           "class": "Grade 8",
+           "section": null
+          },
+          "period": {
+           "from": "2026-12-08",
+           "to": "2026-12-14",
+           "days": 7
+          },
+          "rank_scope": "class",
+          "overall": {
+           "avg_pct": 61.4,
+           "tag": "average",
+           "tests": 3,
+           "scored_marks": 105,
+           "absent_marks": 2,
+           "students_total": 35,
+           "students_with_data": 35
+          },
+          "distribution": {
+           "below": 4,
+           "average": 24,
+           "excellent": 7,
+           "bands": [
+            {
+             "from": 0,
+             "to": 10,
+             "students": 0
+            },
+            {
+             "from": 10,
+             "to": 20,
+             "students": 0
+            }
+           ]
+          },
+          "subjects": [
+           {
+            "subject": "Hindi",
+            "avg_pct": 52.3,
+            "tests": 2,
+            "scored_marks": 70,
+            "students": 35,
+            "std_dev": 14.2,
+            "below_marks": 9,
+            "excellent_marks": 6,
+            "absent_marks": 1,
+            "best_pct": 95,
+            "worst_pct": 15,
+            "delta_pct": -3.1
+           }
+          ],
+          "sections": [
+           {
+            "section": "A",
+            "avg_pct": 61.4,
+            "scored_marks": 105,
+            "tests": 3,
+            "delta_pct": 2.2
+           }
+          ],
+          "comparison": {
+           "previous_period": {
+            "from": "2026-12-01",
+            "to": "2026-12-07",
+            "avg_pct": 58.1,
+            "tests": 1,
+            "delta_pct": 3.3
+           }
+          },
+          "students": [
+           {
+            "admission_no": "ADM20221011",
+            "roll_no": "1",
+            "class": "Grade 8",
+            "section": "A",
+            "name": "Aditya Sharma",
+            "gender": "Male",
+            "father_name": "Rakesh Sharma",
+            "father_mobile": "9811110007",
+            "mother_name": "Neha Sharma",
+            "mother_mobile": "9711115007",
+            "avg_pct": 92.5,
+            "tag": "excellent",
+            "tests": 2,
+            "absent_tests": 0,
+            "rank": 1,
+            "of": 35,
+            "percentile": 99,
+            "delta_pct": 4.5,
+            "rank_delta": 2
+           }
+          ]
+         },
+         "meta": {
+          "generated_at": "2026-12-14T09:30:00Z",
+          "data_through": "2026-12-14T09:12:41Z",
+          "next_cursor": "200"
+         }
+        }
+       }
+      }
+     },
+     "304": {
+      "description": "Not modified. Sent when `If-None-Match` matches the ETag of the data."
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "429": {
+      "$ref": "#/components/responses/RateLimited"
+     }
+    }
+   }
+  },
+  "/v1/school/summary": {
+   "get": {
+    "tags": [
+     "Class and school"
+    ],
+    "summary": "Summary of the whole school",
+    "operationId": "schoolSummary",
+    "x-scope": "analytics:read",
+    "description": "School average, one row per class, one row per subject, each with the change on the previous period. A class-limited key sees only its classes. `include=teachers` adds a row per teacher; `include=matrix` adds class by subject averages.",
+    "parameters": [
+     {
+      "name": "days",
+      "in": "query",
+      "description": "Window length in days, ending today. Default 30, max 366. Ignored when from and to are given.",
+      "schema": {
+       "type": "integer",
+       "default": 30
+      },
+      "example": 7
+     },
+     {
+      "name": "from",
+      "in": "query",
+      "description": "Start date, YYYY-MM-DD. Use with `to`.",
+      "schema": {
+       "type": "string"
+      },
+      "example": "2026-12-07"
+     },
+     {
+      "name": "to",
+      "in": "query",
+      "description": "End date, YYYY-MM-DD, inclusive.",
+      "schema": {
+       "type": "string"
+      },
+      "example": "2026-12-14"
+     },
+     {
+      "name": "subject",
+      "in": "query",
+      "description": "Only these subjects. Comma separated, case-insensitive.",
+      "schema": {
+       "type": "string"
+      },
+      "example": "Hindi,Mathematics"
+     },
+     {
+      "name": "category",
+      "in": "query",
+      "description": "Only these test categories or test names (for example `Formative` or `FA1`). Comma separated.",
+      "schema": {
+       "type": "string"
+      },
+      "example": "Formative"
+     },
+     {
+      "name": "compare",
+      "in": "query",
+      "description": "Previous-period comparison is on by default. Send `none` to leave it out and shrink the response.",
+      "schema": {
+       "type": "string",
+       "enum": [
+        "none"
+       ]
+      }
+     },
+     {
+      "name": "include",
+      "in": "query",
+      "description": "Any of `teachers`, `matrix`, `series`, comma separated.",
+      "schema": {
+       "type": "string"
+      },
+      "example": "teachers,matrix"
+     },
+     {
+      "name": "group_by",
+      "in": "query",
+      "description": "Bucket for `include=series`.",
+      "schema": {
+       "type": "string",
+       "enum": [
+        "day",
+        "week",
+        "month"
+       ],
+       "default": "week"
+      }
+     },
+     {
+      "name": "format",
+      "in": "query",
+      "description": "`csv` returns the main table of the endpoint as a CSV file instead of JSON.",
+      "schema": {
+       "type": "string",
+       "enum": [
+        "json",
+        "csv"
+       ]
+      }
+     },
+     {
+      "name": "fields",
+      "in": "query",
+      "description": "Keep only these top-level keys of the result (comma separated). Smaller payload.",
+      "schema": {
+       "type": "string"
+      },
+      "example": "overall,subjects"
+     },
+     {
+      "name": "exclude",
+      "in": "query",
+      "description": "Drop these top-level keys.",
+      "schema": {
+       "type": "string"
+      },
+      "example": "series"
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "School summary",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Envelope"
+        },
+        "example": {
+         "data": {
+          "scope": {
+           "level": "school",
+           "classes": null
+          },
+          "period": {
+           "from": "2026-12-08",
+           "to": "2026-12-14",
+           "days": 7
+          },
+          "rank_scope": "class",
+          "overall": {
+           "avg_pct": 60.2,
+           "tag": "average",
+           "tests": 14,
+           "scored_marks": 910,
+           "absent_marks": 18,
+           "students_total": 73,
+           "students_with_data": 73
+          },
+          "by_class": [
+           {
+            "class": "Grade 8",
+            "avg_pct": 61.4,
+            "tag": "average",
+            "students_total": 35,
+            "students_with_data": 35,
+            "scored_marks": 105,
+            "tests": 3,
+            "absent_marks": 2,
+            "delta_pct": 3.3
+           }
+          ],
+          "by_subject": [
+           {
+            "subject": "Hindi",
+            "avg_pct": 52.3,
+            "tests": 2,
+            "scored_marks": 70,
+            "std_dev": 14.2,
+            "below_marks": 9,
+            "excellent_marks": 6,
+            "delta_pct": -3.1
+           }
+          ],
+          "comparison": {
+           "previous_period": {
+            "from": "2026-12-01",
+            "to": "2026-12-07",
+            "avg_pct": 58.9,
+            "tests": 5,
+            "delta_pct": 1.3
+           }
+          }
+         },
+         "meta": {
+          "generated_at": "2026-12-14T09:30:00Z",
+          "data_through": "2026-12-14T09:12:41Z"
+         }
+        }
+       }
+      }
+     },
+     "304": {
+      "description": "Not modified. Sent when `If-None-Match` matches the ETag of the data."
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "429": {
+      "$ref": "#/components/responses/RateLimited"
+     }
+    }
+   }
+  },
+  "/v1/exams": {
+   "get": {
+    "tags": [
+     "Tests"
+    ],
+    "summary": "List approved tests",
+    "operationId": "listExams",
+    "x-scope": "marks:read",
+    "description": "Approved tests, **oldest approval first**. This is how another system learns what was approved: remember the last `approved_at` you saw and send it as `approved_since`, or page with `cursor`. Drafts and sheets still waiting for approval never appear.",
+    "parameters": [
+     {
+      "name": "approved_since",
+      "in": "query",
+      "description": "Only tests approved after this RFC 3339 time.",
+      "schema": {
+       "type": "string"
+      },
+      "example": "2026-12-14T09:00:00Z"
+     },
+     {
+      "name": "class",
+      "in": "query",
+      "description": "One class",
+      "schema": {
+       "type": "string"
+      },
+      "example": "Grade 8"
+     },
+     {
+      "name": "section",
+      "in": "query",
+      "description": "One section",
+      "schema": {
+       "type": "string"
+      },
+      "example": "A"
+     },
+     {
+      "name": "from",
+      "in": "query",
+      "description": "Start date, YYYY-MM-DD. Use with `to`.",
+      "schema": {
+       "type": "string"
+      },
+      "example": "2026-12-07"
+     },
+     {
+      "name": "to",
+      "in": "query",
+      "description": "End date, YYYY-MM-DD, inclusive.",
+      "schema": {
+       "type": "string"
+      },
+      "example": "2026-12-14"
+     },
+     {
+      "name": "subject",
+      "in": "query",
+      "description": "Only these subjects. Comma separated, case-insensitive.",
+      "schema": {
+       "type": "string"
+      },
+      "example": "Hindi,Mathematics"
+     },
+     {
+      "name": "category",
+      "in": "query",
+      "description": "Only these test categories or test names (for example `Formative` or `FA1`). Comma separated.",
+      "schema": {
+       "type": "string"
+      },
+      "example": "Formative"
+     },
+     {
+      "name": "limit",
+      "in": "query",
+      "description": "Page size.",
+      "schema": {
+       "type": "integer"
+      }
+     },
+     {
+      "name": "cursor",
+      "in": "query",
+      "description": "Opaque cursor from `meta.next_cursor` of the previous page.",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "format",
+      "in": "query",
+      "description": "`csv` returns the main table of the endpoint as a CSV file instead of JSON.",
+      "schema": {
+       "type": "string",
+       "enum": [
+        "json",
+        "csv"
+       ]
+      }
+     },
+     {
+      "name": "fields",
+      "in": "query",
+      "description": "Keep only these top-level keys of the result (comma separated). Smaller payload.",
+      "schema": {
+       "type": "string"
+      },
+      "example": "overall,subjects"
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Approved tests",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Envelope"
+        },
+        "example": {
+         "data": {
+          "count": 1,
+          "exams": [
+           {
+            "exam_id": 12,
+            "class": "Grade 8",
+            "section": "A",
+            "category": "Formative",
+            "test": "FA2",
+            "date": "2026-12-12",
+            "topic": "",
+            "max": 20,
+            "subjects": [
+             "Hindi"
+            ],
+            "teacher": "Teacher A (Demo)",
+            "approved_at": "2026-12-14T09:12:41Z",
+            "scored": 34,
+            "absent": 1,
+            "avg_pct": 52.3
+           }
+          ]
+         },
+         "meta": {
+          "generated_at": "2026-12-14T09:30:00Z",
+          "data_through": "2026-12-14T09:12:41Z",
+          "next_cursor": "2026-12-14T09:12:41Z|12"
+         }
+        }
+       }
+      }
+     },
+     "304": {
+      "description": "Not modified. Sent when `If-None-Match` matches the ETag of the data."
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "429": {
+      "$ref": "#/components/responses/RateLimited"
+     }
+    }
+   }
+  },
+  "/v1/links": {
+   "post": {
+    "tags": [
+     "Parent links"
+    ],
+    "summary": "Get a one-click parent link",
+    "operationId": "createLink",
+    "x-scope": "links:create",
+    "description": "Returns the link a parent can open to see their child's weekly report: the app address plus the admission number (`/#/l/<admission_no>`). The link is the same every time and never expires. UpMark does not send it to anyone; your application decides how to deliver it.",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "required": [
+         "admission_no"
+        ],
+        "properties": {
+         "admission_no": {
+          "type": "string"
+         }
+        }
+       },
+       "example": {
+        "admission_no": "ADM20221011"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "The link",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Envelope"
+        },
+        "example": {
+         "data": {
+          "url": "https://upmark.example.school/#/l/ADM20221011",
+          "student": {
+           "admission_no": "ADM20221011",
+           "roll_no": "1",
+           "class": "Grade 8",
+           "section": "A",
+           "name": "Aditya Sharma"
+          }
+         },
+         "meta": {
+          "generated_at": "2026-12-14T09:30:00Z",
+          "data_through": "2026-12-14T09:12:41Z"
+         }
+        }
+       }
+      }
+     },
+     "304": {
+      "description": "Not modified. Sent when `If-None-Match` matches the ETag of the data."
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "429": {
+      "$ref": "#/components/responses/RateLimited"
+     }
+    }
+   }
+  },
+  "/v1/insights/teachers": {
+   "get": {
+    "tags": [
+     "Insights"
+    ],
+    "summary": "Teacher effectiveness, marking turnaround and test quality",
+    "operationId": "insightTeachers",
+    "x-scope": "analytics:read",
+    "description": "One row per teacher. **value_add_pts**: points the teacher's students score above (+) or below (-) their own average in their other subjects. **vs_class_pct**: the teacher's average minus the average of every section of that class in the same subject. Both are judged only from 30 scored marks (`verdict` is `too_few_marks` before that). **turnaround**: days from the test date to the locked sheet, and hours the sheet then waited for the admin. **test_quality**: how many of the teacher's tests were flagged. These are prompts for a conversation, not grades.",
+    "parameters": [
+     {
+      "name": "days",
+      "in": "query",
+      "description": "Window length in days, ending today. Default 30, max 366. Ignored when from and to are given.",
+      "schema": {
+       "type": "integer",
+       "default": 30
+      },
+      "example": 7
+     },
+     {
+      "name": "from",
+      "in": "query",
+      "description": "Start date, YYYY-MM-DD. Use with `to`.",
+      "schema": {
+       "type": "string"
+      },
+      "example": "2026-12-07"
+     },
+     {
+      "name": "to",
+      "in": "query",
+      "description": "End date, YYYY-MM-DD, inclusive.",
+      "schema": {
+       "type": "string"
+      },
+      "example": "2026-12-14"
+     },
+     {
+      "name": "subject",
+      "in": "query",
+      "description": "Only these subjects. Comma separated, case-insensitive.",
+      "schema": {
+       "type": "string"
+      },
+      "example": "Hindi,Mathematics"
+     },
+     {
+      "name": "category",
+      "in": "query",
+      "description": "Only these test categories or test names (for example `Formative` or `FA1`). Comma separated.",
+      "schema": {
+       "type": "string"
+      },
+      "example": "Formative"
+     },
+     {
+      "name": "compare",
+      "in": "query",
+      "description": "Previous-period comparison is on by default. Send `none` to leave it out and shrink the response.",
+      "schema": {
+       "type": "string",
+       "enum": [
+        "none"
+       ]
+      }
+     },
+     {
+      "name": "include",
+      "in": "query",
+      "description": "`tests` adds the quality row of every test.",
+      "schema": {
+       "type": "string",
+       "enum": [
+        "tests"
+       ]
+      }
+     },
+     {
+      "name": "fields",
+      "in": "query",
+      "description": "Keep only these top-level keys of the result (comma separated). Smaller payload.",
+      "schema": {
+       "type": "string"
+      },
+      "example": "overall,subjects"
+     },
+     {
+      "name": "exclude",
+      "in": "query",
+      "description": "Drop these top-level keys.",
+      "schema": {
+       "type": "string"
+      },
+      "example": "series"
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Teachers",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Envelope"
+        },
+        "example": {
+         "data": {
+          "period": {
+           "from": "2026-12-08",
+           "to": "2026-12-14",
+           "days": 7
+          },
+          "school": {
+           "avg_pct": 60.2,
+           "tests": 14,
+           "median_days_to_lock": 0.8,
+           "sheets": 16,
+           "sheets_to_review": 3
+          },
+          "teachers": [
+           {
+            "teacher_id": 2,
+            "teacher": "Teacher A (Demo)",
+            "assignments": [
+             "Grade 8-A Hindi",
+             "Grade 8-A Mathematics"
+            ],
+            "effectiveness": {
+             "avg_pct": 64.2,
+             "vs_class_pct": 1.8,
+             "value_add_pts": 3.4,
+             "scored_marks": 70,
+             "tests": 2,
+             "students": 35,
+             "verdict": "above",
+             "min_marks": 30,
+             "delta_avg_pct": 2.1,
+             "delta_value_add_pts": 0.6
+            },
+            "turnaround": {
+             "tests": 3,
+             "locked": 3,
+             "median_days_to_lock": 0.6,
+             "avg_days_to_lock": 1.1,
+             "on_time_pct": 100,
+             "target_days": 2,
+             "median_hours_waiting_for_admin": 5.2,
+             "pending_approval": 0,
+             "open_drafts": 0,
+             "stale_drafts": 0
+            },
+            "test_quality": {
+             "tests": 3,
+             "flagged": 1,
+             "too_easy": 0,
+             "too_hard": 0,
+             "low_spread": 1,
+             "weak_discrimination": 0,
+             "avg_std_dev": 11.3,
+             "avg_discrimination": 0.54
+            }
+           }
+          ],
+          "rules": {
+           "effectiveness_min_marks": 30
+          }
+         },
+         "meta": {
+          "generated_at": "2026-12-14T09:30:00Z",
+          "data_through": "2026-12-14T09:12:41Z"
+         }
+        }
+       }
+      }
+     },
+     "304": {
+      "description": "Not modified. Sent when `If-None-Match` matches the ETag of the data."
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "429": {
+      "$ref": "#/components/responses/RateLimited"
+     }
+    }
+   }
+  },
+  "/v1/insights/tests": {
+   "get": {
+    "tags": [
+     "Insights"
+    ],
+    "summary": "Test quality: too easy, too hard, and more",
+    "operationId": "insightTests",
+    "x-scope": "analytics:read",
+    "description": "One row per test and subject (a sheet). Flags: `too_easy` (average at or above 85%), `too_hard` (below 35%), `low_spread` (std dev under 7 points), `weak_discrimination` (students who do well here do not do well elsewhere; correlation under 0.2), `many_zeros` (10% or more zeros), `high_absence` (25% or more absent). Sheets with any flag have `verdict: review` and come first.",
+    "parameters": [
+     {
+      "name": "days",
+      "in": "query",
+      "description": "Window length in days, ending today. Default 30, max 366. Ignored when from and to are given.",
+      "schema": {
+       "type": "integer",
+       "default": 30
+      },
+      "example": 7
+     },
+     {
+      "name": "from",
+      "in": "query",
+      "description": "Start date, YYYY-MM-DD. Use with `to`.",
+      "schema": {
+       "type": "string"
+      },
+      "example": "2026-12-07"
+     },
+     {
+      "name": "to",
+      "in": "query",
+      "description": "End date, YYYY-MM-DD, inclusive.",
+      "schema": {
+       "type": "string"
+      },
+      "example": "2026-12-14"
+     },
+     {
+      "name": "subject",
+      "in": "query",
+      "description": "Only these subjects. Comma separated, case-insensitive.",
+      "schema": {
+       "type": "string"
+      },
+      "example": "Hindi,Mathematics"
+     },
+     {
+      "name": "category",
+      "in": "query",
+      "description": "Only these test categories or test names (for example `Formative` or `FA1`). Comma separated.",
+      "schema": {
+       "type": "string"
+      },
+      "example": "Formative"
+     },
+     {
+      "name": "class",
+      "in": "query",
+      "description": "One class",
+      "schema": {
+       "type": "string"
+      },
+      "example": "Grade 8"
+     },
+     {
+      "name": "flag",
+      "in": "query",
+      "description": "Only sheets with this flag.",
+      "schema": {
+       "type": "string",
+       "enum": [
+        "too_easy",
+        "too_hard",
+        "low_spread",
+        "weak_discrimination",
+        "many_zeros",
+        "high_absence"
+       ]
+      }
+     },
+     {
+      "name": "limit",
+      "in": "query",
+      "description": "Page size.",
+      "schema": {
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Sheets",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Envelope"
+        },
+        "example": {
+         "data": {
+          "period": {
+           "from": "2026-12-08",
+           "to": "2026-12-14",
+           "days": 7
+          },
+          "sheets": 16,
+          "to_review": 3,
+          "tests": [
+           {
+            "exam_id": 12,
+            "class": "Grade 8",
+            "section": "A",
+            "subject": "Hindi",
+            "category": "Formative",
+            "test": "FA2",
+            "date": "2026-12-12",
+            "teacher": "Teacher A (Demo)",
+            "max": 20,
+            "scored": 34,
+            "absent": 1,
+            "avg_pct": 91.2,
+            "median_pct": 92.5,
+            "std_dev": 5.1,
+            "zeros_pct": 0,
+            "full_marks_pct": 14.7,
+            "discrimination": 0.12,
+            "flags": [
+             "too_easy",
+             "low_spread"
+            ],
+            "verdict": "review"
+           }
+          ]
+         },
+         "meta": {
+          "generated_at": "2026-12-14T09:30:00Z",
+          "data_through": "2026-12-14T09:12:41Z"
+         }
+        }
+       }
+      }
+     },
+     "304": {
+      "description": "Not modified. Sent when `If-None-Match` matches the ETag of the data."
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "429": {
+      "$ref": "#/components/responses/RateLimited"
+     }
+    }
+   }
+  },
+  "/v1/insights/classes": {
+   "get": {
+    "tags": [
+     "Insights"
+    ],
+    "summary": "Subject effectiveness and parent engagement, every class",
+    "operationId": "insightClasses",
+    "x-scope": "analytics:read",
+    "description": "Per class: for each subject the average, `vs_class_pct` (subject average minus the class average over all subjects), `value_add_pts`, the gap between sections, the teachers and the change on the previous period; and parent engagement: weekly reports sent and opened, families who signed in during the last 30 days, and students whose parents have not opened any report in the period.",
+    "parameters": [
+     {
+      "name": "days",
+      "in": "query",
+      "description": "Window length in days, ending today. Default 30, max 366. Ignored when from and to are given.",
+      "schema": {
+       "type": "integer",
+       "default": 30
+      },
+      "example": 7
+     },
+     {
+      "name": "from",
+      "in": "query",
+      "description": "Start date, YYYY-MM-DD. Use with `to`.",
+      "schema": {
+       "type": "string"
+      },
+      "example": "2026-12-07"
+     },
+     {
+      "name": "to",
+      "in": "query",
+      "description": "End date, YYYY-MM-DD, inclusive.",
+      "schema": {
+       "type": "string"
+      },
+      "example": "2026-12-14"
+     },
+     {
+      "name": "subject",
+      "in": "query",
+      "description": "Only these subjects. Comma separated, case-insensitive.",
+      "schema": {
+       "type": "string"
+      },
+      "example": "Hindi,Mathematics"
+     },
+     {
+      "name": "category",
+      "in": "query",
+      "description": "Only these test categories or test names (for example `Formative` or `FA1`). Comma separated.",
+      "schema": {
+       "type": "string"
+      },
+      "example": "Formative"
+     },
+     {
+      "name": "compare",
+      "in": "query",
+      "description": "Previous-period comparison is on by default. Send `none` to leave it out and shrink the response.",
+      "schema": {
+       "type": "string",
+       "enum": [
+        "none"
+       ]
+      }
+     },
+     {
+      "name": "fields",
+      "in": "query",
+      "description": "Keep only these top-level keys of the result (comma separated). Smaller payload.",
+      "schema": {
+       "type": "string"
+      },
+      "example": "overall,subjects"
+     },
+     {
+      "name": "exclude",
+      "in": "query",
+      "description": "Drop these top-level keys.",
+      "schema": {
+       "type": "string"
+      },
+      "example": "series"
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Classes",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Envelope"
+        },
+        "example": {
+         "data": {
+          "period": {
+           "from": "2026-12-08",
+           "to": "2026-12-14",
+           "days": 7
+          },
+          "classes": [
+           {
+            "class": "Grade 8",
+            "avg_pct": 61.4,
+            "subjects": [
+             {
+              "subject": "Hindi",
+              "avg_pct": 52.3,
+              "scored_marks": 70,
+              "tests": 2,
+              "vs_class_pct": -9.1,
+              "value_add_pts": -4.2,
+              "section_gap_pts": null,
+              "teachers": [
+               "Teacher A (Demo)"
+              ],
+              "sections": [
+               {
+                "section": "A",
+                "avg_pct": 52.3,
+                "teacher": "Teacher A (Demo)"
+               }
+              ],
+              "delta_pct": -3.1,
+              "verdict": "below"
+             }
+            ],
+            "engagement": {
+             "reports_sent": 70,
+             "reports_seen": 49,
+             "seen_pct": 70,
+             "students": 35,
+             "parents_signed_in_30d": 28,
+             "students_never_seen": 6,
+             "delta_pct": 5.7,
+             "weeks": [
+              {
+               "week": "2026-12-07",
+               "sent": 35,
+               "seen": 27,
+               "seen_pct": 77.1
+              }
+             ]
+            }
+           }
+          ]
+         },
+         "meta": {
+          "generated_at": "2026-12-14T09:30:00Z",
+          "data_through": "2026-12-14T09:12:41Z"
+         }
+        }
+       }
+      }
+     },
+     "304": {
+      "description": "Not modified. Sent when `If-None-Match` matches the ETag of the data."
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "429": {
+      "$ref": "#/components/responses/RateLimited"
+     }
+    }
+   }
+  },
+  "/v1/insights/classes/{class}": {
+   "get": {
+    "tags": [
+     "Insights"
+    ],
+    "summary": "Subject effectiveness and parent engagement, one class",
+    "operationId": "insightClass",
+    "x-scope": "analytics:read",
+    "description": "The same as `/v1/insights/classes`, for one class.",
+    "parameters": [
+     {
+      "name": "class",
+      "in": "path",
+      "description": "Class name",
+      "schema": {
+       "type": "string"
+      },
+      "required": true,
+      "example": "Grade 8"
+     },
+     {
+      "name": "days",
+      "in": "query",
+      "description": "Window length in days, ending today. Default 30, max 366. Ignored when from and to are given.",
+      "schema": {
+       "type": "integer",
+       "default": 30
+      },
+      "example": 7
+     },
+     {
+      "name": "from",
+      "in": "query",
+      "description": "Start date, YYYY-MM-DD. Use with `to`.",
+      "schema": {
+       "type": "string"
+      },
+      "example": "2026-12-07"
+     },
+     {
+      "name": "to",
+      "in": "query",
+      "description": "End date, YYYY-MM-DD, inclusive.",
+      "schema": {
+       "type": "string"
+      },
+      "example": "2026-12-14"
+     },
+     {
+      "name": "subject",
+      "in": "query",
+      "description": "Only these subjects. Comma separated, case-insensitive.",
+      "schema": {
+       "type": "string"
+      },
+      "example": "Hindi,Mathematics"
+     },
+     {
+      "name": "category",
+      "in": "query",
+      "description": "Only these test categories or test names (for example `Formative` or `FA1`). Comma separated.",
+      "schema": {
+       "type": "string"
+      },
+      "example": "Formative"
+     },
+     {
+      "name": "compare",
+      "in": "query",
+      "description": "Previous-period comparison is on by default. Send `none` to leave it out and shrink the response.",
+      "schema": {
+       "type": "string",
+       "enum": [
+        "none"
+       ]
+      }
+     },
+     {
+      "name": "fields",
+      "in": "query",
+      "description": "Keep only these top-level keys of the result (comma separated). Smaller payload.",
+      "schema": {
+       "type": "string"
+      },
+      "example": "overall,subjects"
+     },
+     {
+      "name": "exclude",
+      "in": "query",
+      "description": "Drop these top-level keys.",
+      "schema": {
+       "type": "string"
+      },
+      "example": "series"
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "One class",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Envelope"
+        },
+        "example": {
+         "data": {
+          "period": {
+           "from": "2026-12-08",
+           "to": "2026-12-14",
+           "days": 7
+          },
+          "classes": [
+           {
+            "class": "Grade 8",
+            "avg_pct": 61.4,
+            "subjects": [
+             {
+              "subject": "Hindi",
+              "avg_pct": 52.3,
+              "scored_marks": 70,
+              "tests": 2,
+              "vs_class_pct": -9.1,
+              "value_add_pts": -4.2,
+              "section_gap_pts": null,
+              "teachers": [
+               "Teacher A (Demo)"
+              ],
+              "sections": [
+               {
+                "section": "A",
+                "avg_pct": 52.3,
+                "teacher": "Teacher A (Demo)"
+               }
+              ],
+              "delta_pct": -3.1,
+              "verdict": "below"
+             }
+            ],
+            "engagement": {
+             "reports_sent": 70,
+             "reports_seen": 49,
+             "seen_pct": 70,
+             "students": 35,
+             "parents_signed_in_30d": 28,
+             "students_never_seen": 6,
+             "delta_pct": 5.7,
+             "weeks": [
+              {
+               "week": "2026-12-07",
+               "sent": 35,
+               "seen": 27,
+               "seen_pct": 77.1
+              }
+             ]
+            }
+           }
+          ]
+         },
+         "meta": {
+          "generated_at": "2026-12-14T09:30:00Z",
+          "data_through": "2026-12-14T09:12:41Z"
+         }
+        }
+       }
+      }
+     },
+     "304": {
+      "description": "Not modified. Sent when `If-None-Match` matches the ETag of the data."
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "429": {
+      "$ref": "#/components/responses/RateLimited"
+     }
+    }
+   }
+  },
+  "/v1/insights/engagement": {
+   "get": {
+    "tags": [
+     "Insights"
+    ],
+    "summary": "Parent engagement only",
+    "operationId": "insightEngagement",
+    "x-scope": "analytics:read",
+    "description": "Only the engagement block for each class: how many weekly reports parents opened, week by week.",
+    "parameters": [
+     {
+      "name": "days",
+      "in": "query",
+      "description": "Window length in days, ending today. Default 30, max 366. Ignored when from and to are given.",
+      "schema": {
+       "type": "integer",
+       "default": 30
+      },
+      "example": 7
+     },
+     {
+      "name": "from",
+      "in": "query",
+      "description": "Start date, YYYY-MM-DD. Use with `to`.",
+      "schema": {
+       "type": "string"
+      },
+      "example": "2026-12-07"
+     },
+     {
+      "name": "to",
+      "in": "query",
+      "description": "End date, YYYY-MM-DD, inclusive.",
+      "schema": {
+       "type": "string"
+      },
+      "example": "2026-12-14"
+     },
+     {
+      "name": "compare",
+      "in": "query",
+      "description": "Previous-period comparison is on by default. Send `none` to leave it out and shrink the response.",
+      "schema": {
+       "type": "string",
+       "enum": [
+        "none"
+       ]
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Engagement",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Envelope"
+        },
+        "example": {
+         "data": {
+          "period": {
+           "from": "2026-12-08",
+           "to": "2026-12-14",
+           "days": 7
+          },
+          "classes": [
+           {
+            "class": "Grade 8",
+            "engagement": {
+             "reports_sent": 70,
+             "reports_seen": 49,
+             "seen_pct": 70,
+             "students": 35,
+             "parents_signed_in_30d": 28,
+             "students_never_seen": 6,
+             "delta_pct": 5.7,
+             "weeks": [
+              {
+               "week": "2026-12-07",
+               "sent": 35,
+               "seen": 27,
+               "seen_pct": 77.1
+              }
+             ]
+            }
+           }
+          ]
+         },
+         "meta": {
+          "generated_at": "2026-12-14T09:30:00Z",
+          "data_through": "2026-12-14T09:12:41Z"
+         }
+        }
+       }
+      }
+     },
+     "304": {
+      "description": "Not modified. Sent when `If-None-Match` matches the ETag of the data."
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "429": {
+      "$ref": "#/components/responses/RateLimited"
+     }
+    }
+   }
+  }
+ },
+ "components": {
+  "securitySchemes": {
+   "ApiKey": {
+    "type": "http",
+    "scheme": "bearer",
+    "description": "`Authorization: Bearer upk_live_…`. `X-API-Key: upk_live_…` also works."
+   }
+  },
+  "schemas": {
+   "Envelope": {
+    "type": "object",
+    "properties": {
+     "data": {
+      "description": "The result."
+     },
+     "meta": {
+      "type": "object",
+      "properties": {
+       "generated_at": {
+        "type": "string",
+        "format": "date-time"
+       },
+       "data_through": {
+        "type": "string",
+        "description": "When the most recent test was approved. Tells you how fresh the data is."
+       },
+       "next_cursor": {
+        "type": "string",
+        "description": "Present on paged lists. Empty when there is no next page."
+       }
+      }
+     }
+    }
+   },
+   "Error": {
+    "type": "object",
+    "properties": {
+     "error": {
+      "type": "string"
+     }
+    }
+   }
+  },
+  "responses": {
+   "Unauthorized": {
+    "description": "Missing, wrong or revoked key.",
+    "content": {
+     "application/json": {
+      "schema": {
+       "$ref": "#/components/schemas/Error"
+      },
+      "example": {
+       "error": "Missing or invalid API key"
+      }
+     }
+    }
+   },
+   "Forbidden": {
+    "description": "The key lacks the scope or may not read that class.",
+    "content": {
+     "application/json": {
+      "schema": {
+       "$ref": "#/components/schemas/Error"
+      },
+      "example": {
+       "error": "This API key does not have the 'analytics:read' scope"
+      }
+     }
+    }
+   },
+   "RateLimited": {
+    "description": "Too many calls this minute. See `Retry-After`.",
+    "content": {
+     "application/json": {
+      "schema": {
+       "$ref": "#/components/schemas/Error"
+      },
+      "example": {
+       "error": "Rate limit reached for this key. Try again shortly."
+      }
+     }
+    }
+   }
+  }
+ }
+}

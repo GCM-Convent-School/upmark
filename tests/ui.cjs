@@ -161,6 +161,31 @@ async function printSheet(page) {
   await ctx.setOffline(false);
   await page.waitForFunction(async (id) => { const r = await fetch('/api/exams/' + id, { headers: { 'X-Requested-With': 'rea' } }); const d = await r.json(); return d.entries && d.entries.length === 2; }, off, { timeout: 15000 }).then(() => ok(true, 'Marks sync once the phone is back online'), () => ok(false, 'Marks did not sync after reconnecting'));
 
+  console.log('Change the marks split');
+  const rsId = await page.evaluate(async () => (await (await fetch('/api/exams', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'rea' }, body: JSON.stringify({ class_name: 'Grade 8', section: 'A', category: 'Formative', sub_type: 'FA4', date: new Date(Date.now() - 864e5).toISOString().slice(0, 10), subjects: ['Hindi'], max_total: 20 }) })).json()).exam_id);
+  ok(rsId > 0, 'A second Hindi test (yesterday) is created for this check');
+  await page.goto(BASE + '/#/exam/' + rsId); await page.waitForFunction((id) => W.id === id && document.getElementById('splitbtn'), rsId);
+  ok(await page.locator('#splitbtn .ic').isVisible() && await page.locator('#splitbtn .lg').isHidden(), 'On a phone Change split is an icon');
+  const oneLine = () => page.locator('.ctx .row.sp').evaluate((r) => { const [a, b] = [...r.children].map((c) => c.getBoundingClientRect()); return Math.abs(a.top - b.top) < 4; });
+  ok(await oneLine(), 'Cards / Table and the sheet buttons stay on one line on a phone');
+  await page.evaluate(() => { document.getElementById('savebtn').textContent = 'Save (12)'; });
+  ok(await oneLine(), 'Still one line while the save button counts unsaved marks');
+  await page.evaluate(() => { document.getElementById('savebtn').textContent = 'Saved'; });
+  await page.click('#splitbtn'); await page.waitForSelector('.ov h2:has-text("Change how the marks are split")');
+  await page.click('.ov .pill:has-text("Split into parts")');
+  const partIns = page.locator('.ov .card input');
+  await partIns.nth(0).fill('Written'); await partIns.nth(1).fill('15'); await partIns.nth(2).fill('Oral'); await partIns.nth(3).fill('5');
+  ok((await page.locator('.ov .card .small').innerText()) === 'Total: 20', 'The dialog adds up the parts: Total: 20');
+  await page.click('.ov button:has-text("Save new split")'); await toast(page, /Split changed/);
+  await page.waitForFunction(() => /out of 20/.test(document.querySelector('.ctx .st2').textContent) && W.exam.split);
+  ok(await page.evaluate(() => W.exam.components.map((c) => c.name + ' ' + c.max).join(', ')) === 'Written 15, Oral 5', 'The sheet reopens with Written 15 + Oral 5');
+  ok((await page.locator('.ov').count()) === 0, 'The dialog closes after saving');
+  const bctx = await browser.newContext({ viewport: { width: 390, height: 780 } }); const bp = await bctx.newPage();
+  await signIn(bp, '9000000002'); await bp.goto(BASE + '/#/exam/' + rsId); await bp.waitForSelector('#prog');
+  ok(await bp.locator('#splitbtn').count() === 0, 'Teacher B (same class and subject) does not see Change split on Teacher A\'s test');
+  await bctx.close();
+  await page.evaluate(async (id) => fetch('/api/exams/' + id, { method: 'DELETE', headers: { 'X-Requested-With': 'rea' } }), rsId);
+
   console.log('Dark theme');
   const dctx = await browser.newContext({ viewport: { width: 390, height: 780 }, deviceScaleFactor: 2, colorScheme: 'dark' });
   const dp = await dctx.newPage(); await signIn(dp, '9000000002');

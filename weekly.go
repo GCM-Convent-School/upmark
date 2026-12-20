@@ -212,15 +212,23 @@ func (a *App) parentLogin(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, &apiErr{Code: 401, Msg: "These details do not match the school's records. Check the admission number and use the mobile number the school has on file."})
 		return
 	}
-	tok := randHex(32)
-	exp := time.Now().Add(30 * 24 * time.Hour)
-	if _, err := a.db.Exec(`INSERT INTO parent_sessions(token_hash,student_id,expires_at) VALUES(?,?,?)`, sha(tok), sid, exp.UTC().Format(time.RFC3339)); err != nil {
+	if err := a.startParentSession(w, sid); err != nil {
 		writeErr(w, err)
 		return
 	}
+	writeJSON(w, 200, map[string]any{"ok": true})
+}
+
+// startParentSession signs a parent in to one child's report for 30 days.
+func (a *App) startParentSession(w http.ResponseWriter, sid int64) error {
+	tok := randHex(32)
+	exp := time.Now().Add(30 * 24 * time.Hour)
+	if _, err := a.db.Exec(`INSERT INTO parent_sessions(token_hash,student_id,expires_at) VALUES(?,?,?)`, sha(tok), sid, exp.UTC().Format(time.RFC3339)); err != nil {
+		return err
+	}
 	http.SetCookie(w, &http.Cookie{Name: "rea_parent", Value: tok, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode,
 		Secure: a.cfg.CookieSecure, MaxAge: 30 * 24 * 3600})
-	writeJSON(w, 200, map[string]any{"ok": true})
+	return nil
 }
 
 func (a *App) parentWrap(h func(http.ResponseWriter, *http.Request, int64) error) http.HandlerFunc {

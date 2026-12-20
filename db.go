@@ -104,6 +104,15 @@ CREATE TABLE IF NOT EXISTS conduct_points(
 CREATE INDEX IF NOT EXISTS idx_conduct_student ON conduct_points(frappe_student, state);
 CREATE INDEX IF NOT EXISTS idx_conduct_group ON conduct_points(student_group, date);
 CREATE UNIQUE INDEX IF NOT EXISTS uq_conduct_frappe ON conduct_points(frappe_name) WHERE frappe_name<>'';
+
+CREATE TABLE IF NOT EXISTS api_keys(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, prefix TEXT NOT NULL, key_hash TEXT NOT NULL UNIQUE,
+  scopes TEXT NOT NULL, class_limit TEXT NOT NULL DEFAULT '', rate_per_min INTEGER NOT NULL DEFAULT 120,
+  created_by TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, last_used_at TEXT NOT NULL DEFAULT '', revoked_at TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS api_audit(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, key_id INTEGER NOT NULL, ts TEXT NOT NULL, method TEXT NOT NULL, path TEXT NOT NULL,
+  status INTEGER NOT NULL, bytes INTEGER NOT NULL DEFAULT 0, ms INTEGER NOT NULL DEFAULT 0);
+CREATE INDEX IF NOT EXISTS idx_audit_key ON api_audit(key_id, id);
 `
 
 func openDB(path string) (*sql.DB, error) {
@@ -161,7 +170,7 @@ func (t *wtx) Rollback() error { defer t.release(); return t.Tx.Rollback() }
 func migrate(db *sql.DB) error {
 	add := map[string][][2]string{
 		"users": {{"frappe_instructor", "TEXT NOT NULL DEFAULT ''"}, {"gender", "TEXT NOT NULL DEFAULT ''"}, {"dob", "TEXT NOT NULL DEFAULT ''"}, {"doj", "TEXT NOT NULL DEFAULT ''"}},
-		"exams": {{"approved_at", "TEXT NOT NULL DEFAULT ''"}, {"approved_by", "INTEGER NOT NULL DEFAULT 0"}, {"parents_sent_at", "TEXT NOT NULL DEFAULT ''"}, {"restructure_ok", "INTEGER NOT NULL DEFAULT 0"}},
+		"exams": {{"approved_at", "TEXT NOT NULL DEFAULT ''"}, {"approved_by", "INTEGER NOT NULL DEFAULT 0"}, {"parents_sent_at", "TEXT NOT NULL DEFAULT ''"}},
 		"students": {{"gender", "TEXT NOT NULL DEFAULT ''"}, {"dob", "TEXT NOT NULL DEFAULT ''"}, {"father_name", "TEXT NOT NULL DEFAULT ''"},
 			{"father_mobile", "TEXT NOT NULL DEFAULT ''"}, {"mother_name", "TEXT NOT NULL DEFAULT ''"}, {"mother_mobile", "TEXT NOT NULL DEFAULT ''"}},
 	}

@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>UpMark API documentation</title>
+<meta name="description" content="Read approved marks and analytics from GCM UpMark: students, classes, school, test quality, teacher effectiveness and parent engagement.">
+<link rel="stylesheet" href="/api-docs.css">
+</head>
+<body>
+<header class="top"><a class="brand" href="/api/docs">UpMark <b>API</b></a><span class="ver">v1</span>
+  <span class="sp"></span><a href="/api/docs/openapi.json">OpenAPI JSON</a></header>
+<div class="wrap">
+<nav id="nav" aria-label="Sections"></nav>
+<main id="main">
+
+<section id="overview"><h1>UpMark API</h1>
+<p class="lead">Read approved marks and analytics from GCM UpMark. Built for another school application: it can pull one student's marks, a ranked summary of a class or the whole school, and insights such as test quality, teacher effectiveness and parent engagement.</p>
+<ul>
+<li><b>Approved tests only.</b> Drafts and sheets still waiting for the exam coordinator never leave UpMark.</li>
+<li><b>Read-only.</b> The API cannot change marks. It also cannot message parents; the only thing UpMark sends is the staff sign-in code.</li>
+<li><b>Base address:</b> <code id="base">this server</code>. Every path below starts with <code>/v1</code>.</li>
+</ul>
+<h3>First call</h3>
+<pre class="code" id="first"></pre>
+</section>
+
+<section id="auth"><h2>Authentication</h2>
+<p>Send an API key with every request: <code>Authorization: Bearer upk_live_…</code> (or <code>X-API-Key</code>). Keys are created only inside UpMark by an administrator: <b>Admin → API keys → New key</b>. The full key is shown once; UpMark keeps only a hash of it, so a lost key must be replaced. Revoking a key stops it immediately.</p>
+<table class="t"><thead><tr><th>Scope</th><th>What it allows</th></tr></thead><tbody>
+<tr><td><code>marks:read</code></td><td>Student marks and the list of approved tests.</td></tr>
+<tr><td><code>analytics:read</code></td><td>Summaries, ranks, comparisons and all insights.</td></tr>
+<tr><td><code>students:read</code></td><td>The student list.</td></tr>
+<tr><td><code>pii:read</code></td><td>Student names, gender and parent names and mobile numbers in responses. Without it you get only admission number, roll number, class and section.</td></tr>
+<tr><td><code>links:create</code></td><td>One-click parent links.</td></tr></tbody></table>
+<p>A key can also be limited to some classes. A call for another class gets <code>403</code>, and school-wide results only include the allowed classes. Each key has a per-minute rate limit (default 120); every call is logged and visible to the administrator.</p>
+</section>
+
+<section id="conventions"><h2>Conventions</h2>
+<h3>Response</h3>
+<pre class="code">{ "data": { … }, "meta": { "generated_at": "2026-12-14T09:30:00Z", "data_through": "2026-12-14T09:12:41Z", "next_cursor": "200" } }</pre>
+<p><code>data_through</code> is when the latest test was approved, so you know how fresh the numbers are. Errors are <code>{ "error": "message" }</code> with a normal status: <code>400</code> bad input, <code>401</code> bad key, <code>403</code> scope or class not allowed, <code>404</code> unknown student or class, <code>409</code> two active students share an admission number, <code>429</code> rate limit.</p>
+<h3>Choosing the period</h3>
+<p>Use <code>days=N</code> (ending today, default 30, at most 366) or <code>from=YYYY-MM-DD&amp;to=YYYY-MM-DD</code> (inclusive). A test belongs to the period by the date it was held.</p>
+<h3>Comparison with the previous period</h3>
+<p>Summaries and insights compare with the period of the <b>same length that ends the day before yours starts</b>. Ask for 8 to 14 December (7 days) and the comparison is 1 to 7 December. Deltas are <code>null</code> when the earlier period has no data. Send <code>compare=none</code> to leave the comparison out.</p>
+<h3>Smaller responses</h3>
+<ul><li><code>fields=overall,subjects</code> keeps only those top-level keys; <code>exclude=series</code> drops keys.</li>
+<li><code>include=</code> turns on the heavy parts (<code>students</code>, <code>series</code>, <code>teachers</code>, <code>matrix</code>, <code>class_avg</code>, <code>tests</code>); they are off by default.</li>
+<li><code>subject=</code>, <code>category=</code>, <code>section=</code>, <code>class=</code> filter what is counted (comma separated for several).</li>
+<li>Ranks and class averages are computed on the filtered data, so <code>subject=Hindi</code> gives the Hindi rank.</li></ul>
+<h3>Paging, CSV and caching</h3>
+<ul><li>Lists take <code>limit</code> and <code>cursor</code>; pass back <code>meta.next_cursor</code> until it is empty.</li>
+<li><code>format=csv</code> returns the endpoint's main table as a file (formula-looking cells are prefixed with <code>'</code>).</li>
+<li>Responses carry an <code>ETag</code>. Send it back in <code>If-None-Match</code> and unchanged data answers <code>304</code> with no body. Bodies over 1 KB are gzip-compressed when you send <code>Accept-Encoding: gzip</code>.</li></ul>
+</section>
+
+<section id="numbers"><h2>How the numbers are made</h2>
+<table class="t"><tbody>
+<tr><th>Percentage</th><td>Every mark is turned into a percentage of that test's maximum. Averages are the plain mean of those percentages, so every test counts the same.</td></tr>
+<tr><th>Absent and excused</th><td><code>AB</code> (absent) is counted in <code>absent_*</code> but not averaged. <code>EX</code> (excused) is ignored.</td></tr>
+<tr><th>Tags</th><td><code>below</code> under 40%, <code>average</code> from 40% to under 75%, <code>excellent</code> 75% and above.</td></tr>
+<tr><th>Rank</th><td>Across the <b>whole class</b> (all sections), on the student's average % for the period, rounded to one decimal. Equal averages share a rank (1, 2, 2, 4). Only students with at least one scored mark in the period are ranked; <code>of</code> is how many. Subject ranks work the same way inside one subject.</td></tr>
+<tr><th>Percentile</th><td>Share of the class scoring below the student, counting ties as half. Same formula the parent report uses.</td></tr>
+<tr><th>rank_delta</th><td>Previous rank minus current rank. Positive means the student moved up.</td></tr>
+<tr><th>value_add_pts</th><td>Points the students score in a subject above (+) or below (−) their own average in all their other subjects. Averaged over a teacher's or subject's marks, it cancels out strong or weak classes.</td></tr>
+<tr><th>vs_class_pct</th><td>For a teacher: their average minus the average of every section of that class in the same subject. For a subject: the subject average minus the class average over all subjects.</td></tr>
+<tr><th>Verdicts</th><td><code>above</code> at +3 points or more, <code>below</code> at −3 or less, <code>typical</code> between, <code>too_few_marks</code> under 30 scored marks. A prompt for a conversation, not a grade.</td></tr>
+<tr><th>Turnaround</th><td>Days from the test date to the locked sheet (target 2) and hours a locked sheet then waited for the administrator.</td></tr>
+<tr><th>Test quality flags</th><td><code>too_easy</code> average ≥ 85%; <code>too_hard</code> &lt; 35%; <code>low_spread</code> std dev &lt; 7 points; <code>weak_discrimination</code> correlation with the students' other marks &lt; 0.2; <code>many_zeros</code> ≥ 10% zeros; <code>high_absence</code> ≥ 25% absent. Small sheets are not judged.</td></tr>
+<tr><th>Parent engagement</th><td>Weekly reports are published automatically each week. <code>seen_pct</code> is the share of families who tapped "I've seen this". <code>parents_signed_in_30d</code> counts families with a live parent session.</td></tr>
+</tbody></table></section>
+
+<section id="links"><h2>One-click parent links</h2>
+<p>A parent link is the UpMark address plus the admission number: <code>https://your-upmark-address/#/l/ADM20221011</code>. Opening it signs the parent in to that child's weekly report, every time, with no expiry. <code>POST /v1/links</code> returns it for you. UpMark never sends the link to anyone; your application decides how to deliver it.</p>
+<p class="note">Anyone who knows an admission number can open that child's report. The only brake is a limit of 30 attempts per 10 minutes per address.</p></section>
+
+<div id="endpoints"></div>
+
+<section id="soon"><h2>Not available yet</h2>
+<p>Webhooks and an events feed for "test approved" are planned. Until then, poll <code>GET /v1/exams?approved_since=…</code> with the newest <code>approved_at</code> you have seen.</p></section>
+</main></div>
+<script src="/api-docs.js"></script>
+</body></html>

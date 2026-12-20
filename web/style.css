@@ -183,6 +183,7 @@ body.ws #toast{bottom:calc(330px + env(safe-area-inset-bottom))}
 @media(max-width:600px){
  .lg{display:none}.sh{display:inline}
  .pill.ib{padding:0 8px}.pill.ib .sh{display:inline-flex}.pill.ib .ic{width:18px;height:18px}
+ .seg button{padding:0 11px}.seg button .sh{display:inline-flex}.seg button .ic{width:18px;height:18px}.ctx .row.sp>.row{gap:4px}.ctx .pill.sm:not(.ib),.ctx .btn.sm{padding:0 10px}
  .ctx{padding:10px 12px 6px}.toolbar{padding:4px 12px 8px;flex-wrap:nowrap;overflow-x:auto;gap:6px}.toolbar input{min-height:38px;min-width:0}.toolbar select{min-height:38px;max-width:100px}.toolbar .pill{white-space:nowrap}
  .deck{padding:0 12px 330px}.sc .nm{font-size:1.9rem}.box{font-size:4.6rem}.multi .box{font-size:2.6rem}
  .pad{padding:8px 10px calc(10px + env(safe-area-inset-bottom))}.pad .grid{gap:6px}.pad button.k{height:50px;font-size:1.45rem}.pad .next .btn{min-height:52px}
