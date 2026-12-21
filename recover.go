@@ -298,12 +298,15 @@ func (a *App) importOld(rel string) (*recoverResult, error) {
 		tx.Exec(`INSERT OR IGNORE INTO attendance_months(class_name,section,month,working_days,updated_by,updated_at) VALUES(?,?,?,?,0,?)`, v[0], v[1], v[2], v[3], v[5])
 		return nil
 	})
-	copyRows(old, tx, `SELECT student_id,month,present,updated_at FROM attendance`, nil, func(v []any) error {
+	restoreAtt := func(v []any) error {
 		if sid, ok := mapStudent(v[0].(int64)); ok {
-			tx.Exec(`INSERT OR IGNORE INTO attendance(student_id,month,present,updated_by,updated_at) VALUES(?,?,?,0,?)`, sid, v[1], v[2], v[3])
+			tx.Exec(`INSERT OR IGNORE INTO attendance(student_id,month,present,working_days,updated_by,updated_at) VALUES(?,?,?,?,0,?)`, sid, v[1], v[2], v[3], v[4])
 		}
 		return nil
-	})
+	}
+	if copyRows(old, tx, `SELECT student_id,month,present,working_days,updated_at FROM attendance`, nil, restoreAtt) != nil { // a backup from before working_days was kept per row
+		copyRows(old, tx, `SELECT student_id,month,present,0,updated_at FROM attendance`, nil, restoreAtt)
+	}
 
 	// merit/demerit entries that were still waiting to reach the SIS (the rest come back from the SIS)
 	copyRows(old, tx, `SELECT student_id,frappe_student,student_group,academic_year,date,category,point_type,points,remarks,awarded_by,awarded_by_name,created_at FROM conduct_points WHERE frappe_name='' AND state='pending'`, nil, func(v []any) error {

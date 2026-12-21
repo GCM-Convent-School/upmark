@@ -27,6 +27,7 @@ CREATE TABLE IF NOT EXISTS students(
   class_name TEXT NOT NULL, section TEXT NOT NULL DEFAULT '', active INTEGER NOT NULL DEFAULT 1,
   UNIQUE(student_group, frappe_id));
 CREATE INDEX IF NOT EXISTS idx_students_cs ON students(class_name, section, active);
+CREATE INDEX IF NOT EXISTS idx_students_adm ON students(admission_no);
 CREATE TABLE IF NOT EXISTS courses(name TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS allocations(
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -176,8 +177,9 @@ func (t *wtx) Rollback() error { defer t.release(); return t.Tx.Rollback() }
 // migrate adds columns introduced after the first release (CREATE TABLE IF NOT EXISTS never alters an existing table).
 func migrate(db *sql.DB) error {
 	add := map[string][][2]string{
-		"users": {{"frappe_instructor", "TEXT NOT NULL DEFAULT ''"}, {"gender", "TEXT NOT NULL DEFAULT ''"}, {"dob", "TEXT NOT NULL DEFAULT ''"}, {"doj", "TEXT NOT NULL DEFAULT ''"}},
-		"exams": {{"approved_at", "TEXT NOT NULL DEFAULT ''"}, {"approved_by", "INTEGER NOT NULL DEFAULT 0"}, {"parents_sent_at", "TEXT NOT NULL DEFAULT ''"}},
+		"users":      {{"frappe_instructor", "TEXT NOT NULL DEFAULT ''"}, {"gender", "TEXT NOT NULL DEFAULT ''"}, {"dob", "TEXT NOT NULL DEFAULT ''"}, {"doj", "TEXT NOT NULL DEFAULT ''"}},
+		"attendance": {{"working_days", "INTEGER NOT NULL DEFAULT 0"}},
+		"exams":      {{"approved_at", "TEXT NOT NULL DEFAULT ''"}, {"approved_by", "INTEGER NOT NULL DEFAULT 0"}, {"parents_sent_at", "TEXT NOT NULL DEFAULT ''"}},
 		"students": {{"gender", "TEXT NOT NULL DEFAULT ''"}, {"dob", "TEXT NOT NULL DEFAULT ''"}, {"father_name", "TEXT NOT NULL DEFAULT ''"},
 			{"father_mobile", "TEXT NOT NULL DEFAULT ''"}, {"mother_name", "TEXT NOT NULL DEFAULT ''"}, {"mother_mobile", "TEXT NOT NULL DEFAULT ''"}},
 	}
@@ -200,6 +202,11 @@ func migrate(db *sql.DB) error {
 				}
 			}
 		}
+	}
+	// each attendance row remembers the working days it was out of, so it stays comparable after the student changes class
+	if _, err := db.Exec(`UPDATE attendance SET working_days=COALESCE((SELECT m.working_days FROM students s JOIN attendance_months m
+		ON m.class_name=s.class_name AND m.section=s.section AND m.month=attendance.month WHERE s.id=attendance.student_id),0) WHERE working_days=0`); err != nil {
+		return err
 	}
 	return nil
 }

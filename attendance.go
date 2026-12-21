@@ -84,9 +84,31 @@ func (a *App) apiAttendance(w http.ResponseWriter, r *http.Request, u *User) err
 	}
 	prev := prevMonth(month)
 	wd, pwd := a.monthWorking(class, section, month), a.monthWorking(class, section, prev)
+	// Last month is found by admission number, so a student who changed class or session still compares with
+	// their earlier attendance (each row remembers the working days it was out of).
+	type prevAtt struct {
+		present float64
+		wd      int
+	}
+	prevByID, prevByAdm := map[int64]prevAtt{}, map[string]prevAtt{}
+	pr0, err := a.db.Query(`SELECT s.id, s.admission_no, at.present, at.working_days FROM attendance at JOIN students s ON s.id=at.student_id WHERE at.month=? ORDER BY at.updated_at`, prev)
+	if err != nil {
+		return err
+	}
+	for pr0.Next() {
+		var id int64
+		var adm string
+		var p prevAtt
+		pr0.Scan(&id, &adm, &p.present, &p.wd)
+		prevByID[id] = p
+		if adm != "" {
+			prevByAdm[adm] = p
+		}
+	}
+	pr0.Close()
 	rows, err := a.db.Query(`SELECT s.id,s.roll_no,s.name,s.admission_no,
-		(SELECT present FROM attendance WHERE student_id=s.id AND month=?), (SELECT present FROM attendance WHERE student_id=s.id AND month=?)
-		FROM students s WHERE s.class_name=? AND s.section=? AND s.active=1 ORDER BY s.roll_sort,s.name`, month, prev, class, section)
+		(SELECT present FROM attendance WHERE student_id=s.id AND month=?)
+		FROM students s WHERE s.class_name=? AND s.section=? AND s.active=1 ORDER BY s.roll_sort,s.name`, month, class, section)
 	if err != nil {
 		return err
 	}
@@ -96,8 +118,8 @@ func (a *App) apiAttendance(w http.ResponseWriter, r *http.Request, u *User) err
 	var entered, pentered, low, good, perfect, improved, declined int
 	for rows.Next() {
 		x := &attStudent{}
-		var cur, pr sql.NullFloat64
-		rows.Scan(&x.ID, &x.Roll, &x.Name, &x.Admission, &cur, &pr)
+		var cur sql.NullFloat64
+		rows.Scan(&x.ID, &x.Roll, &x.Name, &x.Admission, &cur)
 		if cur.Valid {
 			v := cur.Float64
 			x.Present = &v
@@ -117,11 +139,21 @@ func (a *App) apiAttendance(w http.ResponseWriter, r *http.Request, u *User) err
 				}
 			}
 		}
-		if pr.Valid && pwd > 0 {
-			p := pct1(pr.Float64 / float64(pwd) * 100)
-			x.PrevPct = &p
-			psum += p
-			pentered++
+		pa, ok := prevByAdm[x.Admission]
+		if x.Admission == "" || !ok {
+			pa, ok = prevByID[x.ID]
+		}
+		if ok {
+			pw := pa.wd
+			if pw == 0 {
+				pw = pwd
+			}
+			if pw > 0 {
+				p := pct1(pa.present / float64(pw) * 100)
+				x.PrevPct = &p
+				psum += p
+				pentered++
+			}
 		}
 		if x.Pct != nil && x.PrevPct != nil {
 			c := pct1(*x.Pct - *x.PrevPct)
@@ -242,9 +274,9 @@ func (a *App) apiAttendanceSave(w http.ResponseWriter, r *http.Request, u *User)
 			}
 			continue
 		}
-		if _, err := tx.Exec(`INSERT INTO attendance(student_id,month,present,updated_by,updated_at) VALUES(?,?,?,?,?)
-			ON CONFLICT(student_id,month) DO UPDATE SET present=excluded.present, updated_by=excluded.updated_by, updated_at=excluded.updated_at`,
-			e.StudentID, in.Month, *e.Present, u.ID, now); err != nil {
+		if _, err := tx.Exec(`INSERT INTO attendance(student_id,month,present,working_days,updated_by,updated_at) VALUES(?,?,?,?,?,?)
+			ON CONFLICT(student_id,month) DO UPDATE SET present=excluded.present, working_days=excluded.working_days, updated_by=excluded.updated_by, updated_at=excluded.updated_at`,
+			e.StudentID, in.Month, *e.Present, in.WorkingDays, u.ID, now); err != nil {
 			return err
 		}
 		saved++
@@ -293,9 +325,9 @@ func (a *App) adminAttendance(w http.ResponseWriter, r *http.Request, u *User) e
 		idx[x.Class+"\x00"+x.Section] = x
 	}
 	rows.Close()
-	ar, err := a.db.Query(`SELECT s.class_name, s.section, at.month, at.present*100.0/m.working_days FROM attendance at
-		JOIN students s ON s.id=at.student_id JOIN attendance_months m ON m.class_name=s.class_name AND m.section=s.section AND m.month=at.month
-		WHERE s.active=1 AND at.month IN (?,?)`, month, prev)
+	ar, err := a.db.Query(`SELECT s.class_name, s.section, at.month, at.present*100.0/COALESCE(NULLIF(at.working_days,0), m.working_days) FROM attendance at
+		JOIN students s ON s.id=at.student_id LEFT JOIN attendance_months m ON m.class_name=s.class_name AND m.section=s.section AND m.month=at.month
+		WHERE s.active=1 AND at.month IN (?,?) AND COALESCE(NULLIF(at.working_days,0), m.working_days) > 0`, month, prev)
 	if err != nil {
 		return err
 	}
