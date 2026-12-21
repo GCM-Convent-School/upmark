@@ -1196,7 +1196,7 @@ function eventDetail(ev) {
     case 'draft_saved': case 'draft_updated': return d.entries_total + ' marks stored';
     case 'approved': return 'Counts in the parents\' weekly report';
     case 'returned': case 'remark': return d.note;
-    case 'split_changed': return (d.split ? d.components.map((c) => c.name + ' ' + c.max).join(' + ') : 'one total, out of ' + d.max_total) + (d.entries_cleared ? ' · ' + d.entries_cleared + ' entered marks cleared' : '');
+    case 'split_changed': return (d.split ? d.components.map((c) => c.name + ' ' + c.max).join(' + ') : 'one total, out of ' + d.max_total) + (d.marks_kept != null ? ' · ' + d.marks_kept + ' marks kept' + (d.marks_dropped ? ', ' + d.marks_dropped + ' cleared' : '') : d.entries_cleared ? ' · ' + d.entries_cleared + ' entered marks cleared' : '');
     case 'locked': return d.graded + ' marked · ' + d.absent + ' AB · ' + d.exempt + ' EX' + (d.average != null ? ' · average ' + d.average + ' / ' + d.max_total : '');
     case 'correction_requested': return 'Roll ' + d.roll_no + ' ' + d.student + ' (' + d.subject + '): ' + d.old + ' → ' + d.new + ' · ' + d.reason;
     case 'correction_approved': case 'correction_rejected': return 'Roll ' + d.roll_no + ' ' + d.student + ': ' + d.old + ' → ' + d.new + (d.note ? ' · ' + d.note : '');
@@ -2137,7 +2137,7 @@ boot();
 // ---------- teacher: change how a sent-back test's marks are split ----------
 function changeSplit() {
   const ex = W.exam;
-  const D = { split: ex.split, total: ex.max_total, comps: ex.split ? ex.components.map((c) => ({ name: c.name, max: c.max })) : [{ name: 'Theory', max: 80 }, { name: 'Practical', max: 20 }] };
+  const D = { split: ex.split, total: ex.max_total, comps: ex.split ? ex.components.map((c, i) => ({ name: c.name, max: c.max, from: i })) : [{ name: 'Theory', max: 80 }, { name: 'Practical', max: 20 }] };
   const err = h('div', { class: 'err-msg' });
   const body = h('div');
   const sumOf = () => D.comps.reduce((a, c) => a + (c.max || 0), 0);
@@ -2148,21 +2148,25 @@ function changeSplit() {
     D.split ? h('div', { class: 'card' }, D.comps.map((c, i) => h('div', { class: 'row', style: 'margin:6px 0;flex-wrap:nowrap' },
         h('input', { value: c.name, placeholder: 'Part', maxLength: 60, style: 'flex:2', oninput: (e) => { c.name = e.target.value; } }),
         h('input', { value: num(c.max), placeholder: 'Max', inputmode: 'decimal', style: 'flex:1', oninput: (e) => { c.max = parseFloat(e.target.value) || 0; tot.textContent = 'Total: ' + fmtMark(sumOf()); } }),
-        D.comps.length > 2 && h('button', { class: 'btn sm ghost', 'aria-label': 'Remove part', onclick: () => { D.comps.splice(i, 1); draw(); } }, '✕'))),
-      h('button', { class: 'btn sm ghost', disabled: D.comps.length >= 8, onclick: () => { D.comps.push({ name: '', max: 5 }); draw(); } }, 'Add part'), tot)
+        D.comps.length > 1 && h('button', { class: 'btn sm ghost', 'aria-label': 'Remove part', onclick: () => { D.comps.splice(i, 1); draw(); } }, '✕'))),
+      h('button', { class: 'btn sm ghost', disabled: D.comps.length >= 8, onclick: () => { D.comps.push({ name: '', max: 5 }); draw(); } }, 'Add part'), tot, D.comps.length === 1 && h('div', { class: 'small mute' }, 'With one part left, the marks become a single total.'))
       : h('input', { inputmode: 'decimal', placeholder: 'Maximum marks, e.g. 25', value: num(D.total), 'aria-label': 'Maximum marks', style: 'max-width:240px', oninput: (e) => { D.total = parseFloat(e.target.value) || 0; } }));
   const tot = h('div', { class: 'small mute', style: 'margin-top:6px' }, 'Total: ' + fmtMark(sumOf()));
   const entered = W.dirty.size || Object.values(W.entries).some((v) => v.status === '' && v.comps.some((c) => c !== ''));
   const ov = overlay([h('h2', {}, 'Change how the marks are split'),
-    h('p', { class: 'mute', style: 'line-height:1.5' }, 'Set the out-of marks, or split them into parts such as Theory and Practical. Marks already entered for the old split are cleared, so you enter them again by part. Absent and exempt marks stay.'),
-    entered && h('div', { class: 'banner warn' }, 'This sheet has entered marks. They will be cleared when you save the new split.'),
+    h('p', { class: 'mute', style: 'line-height:1.5' }, 'Rename a part, change its maximum, add a part or remove one. Marks in the parts you keep stay as they are; removing a part clears only that part\'s marks, and a new part starts empty.'),
+    entered && ex.split !== D.split && h('div', { class: 'banner warn' }, 'Going between one total and parts cannot carry the entered marks across, so they would be cleared.'),
     body, err,
     h('div', { class: 'row', style: 'margin-top:12px' }, h('button', { class: 'btn grow', onclick: async () => {
       err.textContent = '';
       try {
-        await api('PUT', '/exams/' + W.id + '/split', { split: D.split, max_total: D.total, components: D.split ? D.comps : [] });
+        if (W.dirty.size && (await saveDraft(true)) === false) { err.textContent = 'Fix the marks marked red first, then change the split.'; return; }
+        let body = { split: D.split, max_total: D.total, components: D.split ? D.comps.map((c) => ({ name: c.name, max: c.max, from: c.from })) : [] };
+        if (D.split && D.comps.length === 1) { const c = D.comps[0]; body = { split: false, max_total: c.max, components: [{ name: 'Total Marks', max: c.max, from: c.from }] }; }
+        else if (!D.split && !ex.split) body.components = [{ name: 'Total Marks', max: D.total, from: 0 }];
+        const r = await api('PUT', '/exams/' + W.id + '/split', body);
         store.set(stashKey(W.id), null); W.dirty.clear();
-        ov.close(); toast('Split changed. Enter the marks again by part.'); openExam(W.id, { noPush: true });
+        ov.close(); toast('Split changed' + (r.marks_kept ? ': ' + r.marks_kept + ' marks kept' : '') + (r.marks_dropped ? ', ' + r.marks_dropped + ' no longer fit and were cleared' : '') + '.'); openExam(W.id, { noPush: true });
       } catch (e) { err.textContent = e.message; }
     } }, 'Save new split'), h('button', { class: 'btn ghost', onclick: () => ov.close() }, 'Cancel'))]);
   draw();
