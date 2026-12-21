@@ -116,6 +116,7 @@ const ICONS = {
   report: 'M6 2h9l5 5v15H6zM14 2v5h5M9 12h8M9 16h8M9 8h3',
   student: 'M2 9l10-5 10 5-10 5zM6 11v5c3 2.5 9 2.5 12 0v-5M22 9v6',
   teacher: 'M10 4h11v11h-7M7 12a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM2 21v-1a5 5 0 0 1 10 0v1M14 10l3-3',
+  cal: 'M5 4h14a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM4 9h16M9 2v4M15 2v4',
   star: 'M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.8l6.1-.9z',
 };
 const NS = 'http://www.w3.org/2000/svg';
@@ -209,10 +210,10 @@ function viewParentEntry() {
 const NAV = {
   teacher: () => [
     { sec: 'MARKS', items: [['dashboard', 'Today', 'home'], ['new', 'New test', 'plus'], ['tests', 'My tests', 'list'], ['updates', 'Updates', 'bell', S.notes.unread]] },
-    { sec: 'CLASSES', items: [['reports', 'Weekly reports', 'report'], ['classes', 'My classes', 'users'], ['conduct', 'Merits & demerits', 'star']] },
+    { sec: 'CLASSES', items: [['reports', 'Weekly reports', 'report'], ['classes', 'My classes', 'users'], ['conduct', 'Merits & demerits', 'star'], ['attendance', 'Attendance', 'cal']] },
   ],
   admin: () => [
-    { sec: 'WORKSPACE', items: [['a/dashboard', 'Pulse', 'pulse'], ['a/approvals', 'Approvals', 'inbox', S.counts && (S.counts.counts.pending_approvals + S.counts.counts.pending_corrections)], ['a/marks', 'Marks explorer', 'list'], ['a/analysis', 'Weekly analysis', 'chart'], ['a/insights', 'Insights', 'pulse'], ['a/reports', 'Student reports', 'report'], ['a/conduct', 'Merits & demerits', 'star'], ['a/corrections', 'Corrections log', 'clock']] },
+    { sec: 'WORKSPACE', items: [['a/dashboard', 'Pulse', 'pulse'], ['a/approvals', 'Approvals', 'inbox', S.counts && (S.counts.counts.pending_approvals + S.counts.counts.pending_corrections)], ['a/marks', 'Marks explorer', 'list'], ['a/analysis', 'Weekly analysis', 'chart'], ['a/insights', 'Insights', 'pulse'], ['a/reports', 'Student reports', 'report'], ['a/conduct', 'Merits & demerits', 'star'], ['a/attendance', 'Attendance', 'cal'], ['a/corrections', 'Corrections log', 'clock']] },
     { sec: 'SCHOOL', items: [['a/classes', 'Classes', 'school'], ['a/students', 'Students', 'student'], ['a/allocations', 'Teacher allocation', 'layers'], ['a/teachers', 'Teachers', 'teacher']] },
     { sec: 'ERP', items: [['a/sync', 'Frappe sync', 'refresh'], ['a/api', 'API keys', 'layers']] },
   ],
@@ -273,8 +274,8 @@ async function render() {
     const r = rawRoute();
     if (r.startsWith('exam/')) return openExam(+r.slice(5), { noPush: true });
     const pages = isAdmin()
-      ? { 'a/marks': pgAdminMarks, 'a/approvals': pgAdminApprovals, 'a/analysis': pgAdminAnalysis, 'a/reports': pgReports, 'a/corrections': pgAdminCorrections, 'a/classes': pgAdminClasses, 'a/students': pgAdminStudents, 'a/allocations': pgAdminAllocations, 'a/teachers': pgAdminTeachers, 'a/sync': pgAdminSync, 'a/api': pgAdminApi, 'a/insights': pgAdminInsights, 'a/conduct': pgConduct }
-      : { classes: pgClasses, reports: pgReports, new: pgNewTest, tests: () => pgTests(''), drafts: () => pgTests('draft'), updates: pgUpdates, conduct: pgConduct };
+      ? { 'a/marks': pgAdminMarks, 'a/approvals': pgAdminApprovals, 'a/analysis': pgAdminAnalysis, 'a/reports': pgReports, 'a/corrections': pgAdminCorrections, 'a/classes': pgAdminClasses, 'a/students': pgAdminStudents, 'a/allocations': pgAdminAllocations, 'a/teachers': pgAdminTeachers, 'a/sync': pgAdminSync, 'a/api': pgAdminApi, 'a/insights': pgAdminInsights, 'a/conduct': pgConduct, 'a/attendance': pgAttendance }
+      : { classes: pgClasses, reports: pgReports, new: pgNewTest, tests: () => pgTests(''), drafts: () => pgTests('draft'), updates: pgUpdates, conduct: pgConduct, attendance: pgAttendance };
     const fn = pages[r] || (isAdmin() ? pgAdminDashboard : pgDashboard);
     await fn();
   } catch (e) { if (S.me) shellMount({ title: e.offline ? 'Offline' : 'Something went wrong', content: h('div', { class: 'banner bad' }, e.offline ? 'This page needs a connection. Your Today screen and open marking sheets still work offline.' : e.message) }); }
@@ -2165,4 +2166,121 @@ function changeSplit() {
       } catch (e) { err.textContent = e.message; }
     } }, 'Save new split'), h('button', { class: 'btn ghost', onclick: () => ov.close() }, 'Cancel'))]);
   draw();
+}
+
+
+// ---------- monthly attendance: teachers enter days present at month end; the report compares with last month ----------
+const AT = { group: null, month: null, tab: 'enter' };
+const monthLabel = (m) => { const [y, mo] = m.split('-').map(Number); return new Date(y, mo - 1, 1).toLocaleDateString(undefined, { month: 'long', year: 'numeric' }); };
+const monthList = () => { const out = [], d = new Date(); d.setDate(1); for (let i = 0; i < 12; i++) { out.push(d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0')); d.setMonth(d.getMonth() - 1); } return out; };
+// early in a month the teacher is finishing the month that just ended
+const defaultMonth = () => { const d = new Date(); if (d.getDate() <= 7) d.setMonth(d.getMonth() - 1); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); };
+const attBadge = (tag) => tag ? h('span', { class: 'badge ' + ({ good: 'green', fair: 'yellow', low: 'red' }[tag]) }, { good: 'Good', fair: 'Fair', low: 'Low' }[tag]) : h('span', { class: 'mute' }, '–');
+const pctTxt = (v) => (v == null ? '–' : v + '%');
+const chg = (v) => v == null ? h('span', { class: 'mute' }, '–') : h('b', { class: v > 0 ? 'pm' : v < 0 ? 'pd' : '' }, v > 0 ? '▲ +' + v : v < 0 ? '▼ ' + v : '= 0');
+
+async function pgAttendance() {
+  const admin = isAdmin();
+  const scope = await api('GET', '/scope');
+  const groups = scope.groups;
+  if (!AT.month) AT.month = defaultMonth();
+  if (!AT.group || !groups.find((g) => g.class_name === AT.group.class_name && g.section === AT.group.section)) AT.group = admin ? null : groups[0] || null;
+  const out = h('div');
+  const pick = h('select', { 'aria-label': 'Section', style: 'width:auto', onchange: () => { AT.group = groups[+pick.value] || null; render(); } },
+    admin && h('option', { value: '' }, 'Whole school'), groups.map((g, i) => h('option', { value: i, selected: AT.group && g.class_name === AT.group.class_name && g.section === AT.group.section }, g.label)));
+  const mon = h('select', { 'aria-label': 'Month', style: 'width:auto', onchange: () => { AT.month = mon.value; render(); } }, monthList().map((m) => h('option', { value: m, selected: m === AT.month }, monthLabel(m))));
+  shellMount({ title: 'Attendance', sub: 'Month-end attendance and how it compares with last month', content: groups.length === 0 ? h('div', { class: 'card' }, emptyState('school', 'No classes are assigned to you yet. Ask the administrator.')) : [h('div', { class: 'row noprint', style: 'margin-bottom:14px;gap:10px;flex-wrap:wrap' }, pick, mon), out] });
+  if (!AT.group) return drawAttSchool(out);
+  const g = AT.group;
+  const d = await api('GET', '/attendance?class_name=' + encodeURIComponent(g.class_name) + '&section=' + encodeURIComponent(g.section) + '&month=' + AT.month);
+  const body = h('div');
+  const tabs = h('div', { class: 'pills noprint', style: 'margin-bottom:12px' });
+  const draw = () => {
+    fill(tabs, [['enter', 'Enter attendance'], ['report', 'Report & comparison']].map(([k, l]) => h('button', { class: 'pill' + (AT.tab === k ? ' on' : ''), onclick: () => { AT.tab = k; draw(); } }, l)));
+    fill(body, AT.tab === 'enter' ? attEnter(d, g, draw) : attReport(d));
+  };
+  fill(out, tabs, body);
+  draw();
+}
+
+function attEnter(d, g, redraw) {
+  const wd = h('input', { type: 'number', inputmode: 'numeric', min: 1, max: 31, value: d.working_days || '', placeholder: 'e.g. 24', style: 'max-width:110px', 'aria-label': 'Working days in the month' });
+  const inputs = new Map();
+  const wdNow = () => parseInt(wd.value, 10) || 0;
+  const pctCell = new Map();
+  const upd = (s) => {
+    const el = pctCell.get(s.id), v = inputs.get(s.id).value.trim(), w = wdNow();
+    if (v === '' || !w) return fill(el, h('span', { class: 'mute' }, '–'));
+    const n = parseFloat(v);
+    if (isNaN(n) || n < 0 || n > w || (n * 2) % 1 !== 0) return fill(el, h('span', { class: 'pd small' }, 'Check'));
+    const p = Math.round(n / w * 1000) / 10;
+    fill(el, h('b', {}, p + '%'), ' ', attBadge(p >= 90 ? 'good' : p < 75 ? 'low' : 'fair'));
+  };
+  const rows = d.students.map((s) => {
+    const inp = h('input', { type: 'text', inputmode: 'decimal', value: s.present == null ? '' : s.present, style: 'width:90px;text-align:center', 'aria-label': 'Days present for ' + s.name, oninput: () => upd(s) });
+    inputs.set(s.id, inp); const pc = h('td', {}); pctCell.set(s.id, pc);
+    return h('tr', {}, h('td', { class: 'num cx' }, s.roll_no), h('td', {}, h('b', {}, s.name), h('div', { class: 'small mute cm' }, 'Roll ' + s.roll_no)), h('td', {}, inp), pc, h('td', { class: 'cx' }, s.prev_pct == null ? h('span', { class: 'mute' }, '–') : s.prev_pct + '%'));
+  });
+  wd.oninput = () => d.students.forEach(upd);
+  const err = h('div', { class: 'err-msg' });
+  const save = h('button', { class: 'btn', onclick: async () => {
+    err.textContent = '';
+    const w = wdNow();
+    if (w < 1 || w > 31) { err.textContent = 'Enter the working days in the month first (1 to 31).'; return; }
+    const entries = d.students.map((s) => { const v = inputs.get(s.id).value.trim(); return { student_id: s.id, present: v === '' ? null : parseFloat(v) }; });
+    const bad = d.students.find((s, i) => entries[i].present != null && (isNaN(entries[i].present) || entries[i].present < 0 || entries[i].present > w || (entries[i].present * 2) % 1 !== 0));
+    if (bad) { err.textContent = 'Check the days present for ' + bad.name + ': between 0 and ' + w + ', in whole or half days.'; return; }
+    save.disabled = true; save.textContent = 'Saving…';
+    try { const r = await api('PUT', '/attendance', { class_name: g.class_name, section: g.section, month: AT.month, working_days: w, entries }); toast('Saved attendance for ' + r.saved + ' students'); AT.tab = 'report'; render(); }
+    catch (e) { err.textContent = e.message; save.disabled = false; save.textContent = 'Save attendance'; }
+  } }, 'Save attendance');
+  const fillAll = h('button', { class: 'btn sm ghost', onclick: () => { const w = wdNow(); if (!w) { err.textContent = 'Enter the working days first.'; return; } err.textContent = ''; d.students.forEach((s) => { const i = inputs.get(s.id); if (i.value.trim() === '') { i.value = w; upd(s); } }); } }, 'Mark blanks fully present');
+  setTimeout(() => d.students.forEach(upd), 0);
+  return h('div', { class: 'card' },
+    h('div', { class: 'row sp', style: 'flex-wrap:wrap;gap:10px' }, h('div', {}, h('h3', { style: 'margin:0' }, g.label + ' · ' + monthLabel(d.month)), h('div', { class: 'small mute' }, 'Enter the days each student was present. Use .5 for a half day.' + (d.updated_at ? ' Last saved ' + fmtTs(d.updated_at) + '.' : ''))),
+      h('label', { class: 'row', style: 'gap:8px;flex-wrap:nowrap' }, h('span', { class: 'small' }, 'Working days'), wd)),
+    h('div', { class: 'row', style: 'margin:12px 0;gap:10px' }, fillAll),
+    d.students.length === 0 ? emptyState('users', 'No students in this class yet.') :
+      h('div', { class: 'tscroll' }, h('table', { class: 'tbl' }, h('thead', {}, h('tr', {}, ['Roll', 'Student', 'Days present', 'This month', 'Last month'].map((x, i) => h('th', { class: i === 0 || i === 4 ? 'cx' : '' }, x)))), h('tbody', {}, rows))),
+    err, h('div', { class: 'row', style: 'margin-top:12px' }, save));
+}
+
+function attReport(d) {
+  const sm = d.summary, g = AT.group;
+  if (!sm.entered) return h('div', { class: 'card' }, emptyState('cal', 'No attendance entered for ' + monthLabel(d.month) + ' yet. Use "Enter attendance".'));
+  const list = d.students.filter((s) => s.pct != null).sort((a, b) => a.pct - b.pct);
+  const missing = d.students.filter((s) => s.pct == null);
+  const trendMax = 100;
+  const trend = h('div', { class: 'rbars' }, d.trend.map((t) => h('div', { class: 'rbar' }, h('div', { class: 'rl' }, monthLabel(t.month).replace(/ \d{4}$/, (m) => ' ’' + m.slice(3))),
+    h('div', { class: 'rtrack' }, t.avg_pct != null && h('div', { class: 'rfill', style: 'width:' + Math.min(trendMax, t.avg_pct) + '%;background:' + (t.avg_pct >= 90 ? 'var(--olive)' : t.avg_pct < 75 ? 'var(--pink)' : 'var(--butter)') })),
+    h('div', { class: 'rv' }, t.avg_pct == null ? '–' : t.avg_pct + '%'))));
+  const dir = sm.change == null ? '' : sm.change > 0 ? 'Up ' + sm.change + ' points from ' + monthLabel(d.prev_month) : sm.change < 0 ? 'Down ' + Math.abs(sm.change) + ' points from ' + monthLabel(d.prev_month) : 'Same as ' + monthLabel(d.prev_month);
+  return h('section', { class: 'rcard' },
+    h('div', { class: 'rhead' }, h('div', { class: 'rschool' }, 'GCM CONVENT SCHOOL'), h('div', { class: 'rtitle' }, 'Monthly Attendance Report'), h('div', { class: 'rper' }, g.label + ' · ' + monthLabel(d.month) + ' · ' + d.working_days + ' working days')),
+    h('div', { class: 'stats' },
+      statCard('', pctTxt(sm.avg_pct), 'Class attendance', dir || monthLabel(d.month), sm.change == null ? '' : sm.change >= 0 ? 't-olive' : 't-pink'),
+      statCard('', pctTxt(sm.prev_avg_pct), monthLabel(d.prev_month), sm.prev_avg_pct == null ? 'No attendance entered' : d.prev_working_days + ' working days'),
+      statCard('', sm.low, 'Below ' + d.rules.low_below + '%', sm.low ? 'need attention' : 'none', sm.low ? 't-pink' : ''),
+      statCard('', sm.perfect, 'Full attendance', sm.good + ' at ' + d.rules.good_from + '% or more')),
+    h('div', { class: 'row sp noprint', style: 'margin:14px 0 4px' }, h('h3', { style: 'margin:0' }, 'Students'), h('button', { class: 'btn sm', onclick: () => window.print() }, 'Print report')),
+    h('div', { class: 'tscroll' }, h('table', { class: 'tbl' }, h('thead', {}, h('tr', {}, ['Roll', 'Student', monthLabel(d.prev_month), monthLabel(d.month), 'Change', 'Days absent', 'Status'].map((x, i) => h('th', { class: i === 0 ? 'cx' : '' }, x)))),
+      h('tbody', {}, list.map((s) => h('tr', {}, h('td', { class: 'num cx' }, s.roll_no), h('td', {}, h('b', {}, s.name)), h('td', {}, s.prev_pct == null ? h('span', { class: 'mute' }, '–') : s.prev_pct + '%'), h('td', {}, h('b', {}, s.pct + '%')), h('td', {}, chg(s.change)),
+        h('td', {}, String(Math.round((d.working_days - s.present) * 2) / 2)), h('td', {}, attBadge(s.tag))))))),
+    missing.length > 0 && h('div', { class: 'small mute noprint', style: 'margin-top:8px' }, 'Not entered yet: ' + missing.map((s) => s.name).join(', ')),
+    h('h4', {}, 'Class attendance, last six months'), trend, h('div', { class: 'small mute' }, 'Good: ' + d.rules.good_from + '% or more · Fair: ' + d.rules.low_below + '–' + d.rules.good_from + '% · Low: below ' + d.rules.low_below + '%'),
+    h('div', { class: 'rsign' }, h('div', {}, 'Class Teacher'), h('div', {}, 'Principal')));
+}
+
+async function drawAttSchool(out) {
+  const d = await api('GET', '/admin/attendance?month=' + AT.month);
+  const sm = d.summary;
+  const dir = sm.change == null ? monthLabel(d.month) : sm.change > 0 ? 'Up ' + sm.change + ' points from ' + monthLabel(d.prev_month) : sm.change < 0 ? 'Down ' + Math.abs(sm.change) + ' points from ' + monthLabel(d.prev_month) : 'Same as ' + monthLabel(d.prev_month);
+  const status = { done: ['green', 'Done'], partial: ['yellow', 'Partly entered'], none: ['red', 'Not entered'] };
+  fill(out,
+    h('div', { class: 'stats' }, statCard('', pctTxt(sm.avg_pct), 'School attendance', dir, sm.change == null ? '' : sm.change >= 0 ? 't-olive' : 't-pink'), statCard('', pctTxt(sm.prev_avg_pct), monthLabel(d.prev_month), 'last month'),
+      statCard('', sm.done + ' / ' + sm.sections, 'Sections done', sm.done === sm.sections ? 'all entered' : (sm.sections - sm.done) + ' still to enter', sm.done === sm.sections ? '' : 't-butter'), statCard('', sm.entered + ' / ' + sm.students, 'Students entered', monthLabel(d.month))),
+    h('div', { class: 'card' }, h('h3', {}, 'Sections · ' + monthLabel(d.month)), d.sections.length === 0 ? emptyState('school', 'No classes yet.') :
+      h('div', { class: 'tscroll' }, h('table', { class: 'tbl' }, h('thead', {}, h('tr', {}, ['Section', 'Entered', monthLabel(d.prev_month), monthLabel(d.month), 'Change', 'Below 75%', 'Status'].map((x) => h('th', {}, x)))),
+        h('tbody', {}, d.sections.map((x) => h('tr', { class: 'click', onclick: () => { AT.group = { class_name: x.class_name, section: x.section }; AT.tab = 'report'; render(); } }, h('td', {}, h('b', {}, x.label)), h('td', {}, x.entered + ' / ' + x.total), h('td', {}, pctTxt(x.prev_avg_pct)), h('td', {}, h('b', {}, pctTxt(x.avg_pct))), h('td', {}, chg(x.change)), h('td', {}, x.entered ? x.low : '–'),
+          h('td', {}, h('span', { class: 'badge ' + status[x.status][0] }, status[x.status][1])))))))));
 }

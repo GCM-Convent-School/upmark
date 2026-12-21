@@ -293,6 +293,18 @@ func (a *App) importOld(rel string) (*recoverResult, error) {
 		return nil
 	})
 
+	// monthly attendance lives only in UpMark, so it comes across whole
+	copyRows(old, tx, `SELECT class_name,section,month,working_days,updated_by,updated_at FROM attendance_months`, nil, func(v []any) error {
+		tx.Exec(`INSERT OR IGNORE INTO attendance_months(class_name,section,month,working_days,updated_by,updated_at) VALUES(?,?,?,?,0,?)`, v[0], v[1], v[2], v[3], v[5])
+		return nil
+	})
+	copyRows(old, tx, `SELECT student_id,month,present,updated_at FROM attendance`, nil, func(v []any) error {
+		if sid, ok := mapStudent(v[0].(int64)); ok {
+			tx.Exec(`INSERT OR IGNORE INTO attendance(student_id,month,present,updated_by,updated_at) VALUES(?,?,?,0,?)`, sid, v[1], v[2], v[3])
+		}
+		return nil
+	})
+
 	// merit/demerit entries that were still waiting to reach the SIS (the rest come back from the SIS)
 	copyRows(old, tx, `SELECT student_id,frappe_student,student_group,academic_year,date,category,point_type,points,remarks,awarded_by,awarded_by_name,created_at FROM conduct_points WHERE frappe_name='' AND state='pending'`, nil, func(v []any) error {
 		sid, ok := mapStudent(v[0].(int64))

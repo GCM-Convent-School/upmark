@@ -71,6 +71,8 @@ func (a *App) fingerprint() string {
 		`SELECT COUNT(*) FROM timeline`,
 		`SELECT COUNT(*)||':'||COALESCE(SUM(state='deleted'),0) FROM conduct_points`,
 		`SELECT COUNT(*) FROM weekly_reports`,
+		`SELECT COUNT(*)||':'||COALESCE(MAX(updated_at),'') FROM attendance`,
+		`SELECT COUNT(*)||':'||COALESCE(MAX(updated_at),'') FROM attendance_months`,
 		`SELECT group_concat(k||'='||v, ';') FROM (SELECT k,v FROM settings WHERE k NOT LIKE 'last_%' AND k NOT LIKE 'backup_%' ORDER BY k)`,
 	} {
 		var s string

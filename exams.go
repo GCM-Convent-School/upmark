@@ -105,6 +105,7 @@ func (a *App) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/notifications/read", a.wrap("", a.apiNotificationsRead))
 	a.parentRoutes(mux)
 	a.conductRoutes(mux)
+	a.attendanceRoutes(mux)
 	a.backupRoutes(mux)
 	a.recoverRoutes(mux)
 	a.instructorRoutes(mux)

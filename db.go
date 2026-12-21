@@ -105,6 +105,13 @@ CREATE INDEX IF NOT EXISTS idx_conduct_student ON conduct_points(frappe_student,
 CREATE INDEX IF NOT EXISTS idx_conduct_group ON conduct_points(student_group, date);
 CREATE UNIQUE INDEX IF NOT EXISTS uq_conduct_frappe ON conduct_points(frappe_name) WHERE frappe_name<>'';
 
+CREATE TABLE IF NOT EXISTS attendance_months(
+  class_name TEXT NOT NULL, section TEXT NOT NULL DEFAULT '', month TEXT NOT NULL, working_days INTEGER NOT NULL,
+  updated_by INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL, PRIMARY KEY(class_name, section, month));
+CREATE TABLE IF NOT EXISTS attendance(
+  student_id INTEGER NOT NULL, month TEXT NOT NULL, present REAL NOT NULL,
+  updated_by INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL, PRIMARY KEY(student_id, month));
+
 CREATE TABLE IF NOT EXISTS api_keys(
   id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, prefix TEXT NOT NULL, key_hash TEXT NOT NULL UNIQUE,
   scopes TEXT NOT NULL, class_limit TEXT NOT NULL DEFAULT '', rate_per_min INTEGER NOT NULL DEFAULT 120,
