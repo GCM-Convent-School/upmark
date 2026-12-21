@@ -1977,21 +1977,40 @@ function drawSchool(out, s) {
 }
 
 // ---------- staff: per-student weekly report (screen + print) ----------
-const R = { cls: null, sid: '', days: 7 };
+const R = { cls: null, sid: '', period: 'week', from: '', to: '' };
+const PERIODS = [['week', 'Last 7 days', 'Weekly Progress Report'], ['month', 'Last 30 days', 'Progress Report'], ['quarter', 'Quarterly (last 3 months)', 'Quarterly Progress Report'],
+  ['half', 'Half-yearly (last 6 months)', 'Half-Yearly Progress Report'], ['year', 'Full year (last 12 months)', 'Annual Progress Report'], ['custom', 'Custom date range…', 'Progress Report']];
+const ymd = (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+// the dates a period covers, ending today; a "3 months" report runs from the same day 3 months ago
+function periodRange() {
+  if (R.period === 'custom') return { from: R.from || ymd(new Date(Date.now() - 29 * 864e5)), to: R.to || ymd(new Date()) };
+  const to = new Date(), from = new Date();
+  if (R.period === 'week') from.setDate(from.getDate() - 6);
+  else if (R.period === 'month') from.setDate(from.getDate() - 29);
+  else { from.setMonth(from.getMonth() - ({ quarter: 3, half: 6, year: 12 }[R.period])); from.setDate(from.getDate() + 1); }
+  return { from: ymd(from), to: ymd(to) };
+}
+const periodTitle = () => PERIODS.find((p) => p[0] === R.period)[2];
+const rangeText = (a, b) => fmtDate(a) + (a.slice(0, 4) !== b.slice(0, 4) ? ' ' + a.slice(0, 4) : '') + ' – ' + fmtDate(b) + ' ' + b.slice(0, 4);
 async function pgReports() {
   const scope = await api('GET', '/scope');
   const groups = scope.groups;
   if (!R.cls || !groups.find((g) => g.class_name === R.cls.class_name && g.section === R.cls.section)) R.cls = groups[0] || null;
   const out = h('div');
   const clsSel = h('select', { style: 'width:auto', onchange: () => { R.cls = groups[+clsSel.value]; R.sid = ''; render(); } }, groups.map((g, i) => h('option', { value: i, selected: R.cls && g.class_name === R.cls.class_name && g.section === R.cls.section }, g.label)));
-  const daySel = h('select', { style: 'width:auto', onchange: () => { R.days = +daySel.value; load(); } }, [[7, 'Last 7 days'], [14, 'Last 14 days'], [30, 'Last 30 days']].map(([v, l]) => h('option', { value: v, selected: R.days === v }, l)));
+  const daySel = h('select', { style: 'width:auto', 'aria-label': 'Period', onchange: () => { R.period = daySel.value; if (R.period === 'custom' && !R.from) { const r = periodRange(); R.from = r.from; R.to = r.to; } drawDates(); load(); } }, PERIODS.map(([v, l]) => h('option', { value: v, selected: R.period === v }, l)));
+  const fromIn = h('input', { type: 'date', 'aria-label': 'From date', style: 'width:auto', onchange: () => { R.from = fromIn.value; if (R.from && R.to) load(); } });
+  const toIn = h('input', { type: 'date', 'aria-label': 'To date', style: 'width:auto', onchange: () => { R.to = toIn.value; if (R.from && R.to) load(); } });
+  const dates = h('div', { class: 'row', style: 'gap:6px;flex-wrap:nowrap;align-items:center' });
+  const drawDates = () => { fromIn.value = R.from; toIn.value = R.to; fill(dates, R.period === 'custom' && [h('span', { class: 'small mute' }, 'From'), fromIn, h('span', { class: 'small mute' }, 'to'), toIn]); };
+  drawDates();
   const stuSel = h('select', { style: 'width:auto;max-width:100%', onchange: () => { R.sid = stuSel.value; load(); } }, h('option', { value: '' }, 'Whole class'));
   const printBtn = h('button', { class: 'btn', onclick: () => window.print() }, 'Print');
   shellMount({ title: isAdmin() ? 'Student reports' : 'Weekly reports', sub: 'Parents see these automatically each week; print copies here', content: [
     groups.length === 0 ? h('div', { class: 'card' }, emptyState('school', 'No classes are assigned to you yet. Ask the administrator.')) :
-      [h('div', { class: 'row noprint', style: 'margin-bottom:14px;gap:10px;flex-wrap:wrap' }, clsSel, stuSel, daySel, printBtn), out]] });
+      [h('div', { class: 'row noprint', style: 'margin-bottom:14px;gap:10px;flex-wrap:wrap' }, clsSel, stuSel, daySel, dates, printBtn), out]] });
   if (!R.cls) return;
-  const base = () => '/reports/students?class_name=' + encodeURIComponent(R.cls.class_name) + '&section=' + encodeURIComponent(R.cls.section) + '&days=' + R.days;
+  const base = () => '/reports/students?class_name=' + encodeURIComponent(R.cls.class_name) + '&section=' + encodeURIComponent(R.cls.section) + '&from=' + periodRange().from + '&to=' + periodRange().to;
   let all = null;
   const load = async () => {
     if (!all || all.key !== base()) {
@@ -2004,23 +2023,26 @@ async function pgReports() {
     const has = list.filter((x) => x.tests + x.absent > 0), none = list.filter((x) => x.tests + x.absent === 0);
     const next = isAdmin() ? h('button', { class: 'btn sm', onclick: () => go('a/approvals') }, 'Open approvals') : h('button', { class: 'btn sm', onclick: () => go('new') }, 'Start a test');
     fill(out, list.length === 0 ? h('div', { class: 'card' }, emptyState('student', 'No students in this class yet.'))
-      : has.length === 0 ? h('div', { class: 'card' }, emptyState('report', 'No approved tests for ' + d.class + ' in the last ' + R.days + ' days. Reports fill in once the admin approves a sheet.', next))
+      : has.length === 0 ? h('div', { class: 'card' }, emptyState('report', 'No approved tests for ' + d.class + ' between ' + rangeText(d.from, d.to) + '. Reports fill in once the admin approves a sheet.', next))
       : [none.length > 0 && h('div', { class: 'banner noprint' }, h('b', {}, none.length + ' student' + (none.length > 1 ? 's have' : ' has') + ' no approved tests in this period: '), none.map((x) => x.name).join(', ')), has.map((x) => reportCard(x, d))]);
   };
   await load();
 }
 const conductSum = (c) => c && c.entries ? h('div', {}, h('small', {}, 'Conduct (year)'), h('b', {}, h('span', { class: 'pm' }, '+' + c.merit), ' / ', h('span', { class: 'pd' }, '−' + c.demerit), ' = ' + signed(c.net))) : null;
+const perfTagJS = (p) => (p < 40 ? 'below' : p >= 75 ? 'excellent' : 'average');
 function reportCard(x, d) {
   const tag = (t) => t ? h('span', { class: 'rtag', style: '--c:' + TAGS[t][1] }, TAGS[t][0]) : h('span', { class: 'mute' }, '-');
   const bars = x.subjects.map((s) => h('div', { class: 'rbar' }, h('div', { class: 'rl' }, s.subject),
     h('div', { class: 'rtrack' }, h('div', { class: 'rfill', style: 'width:' + Math.min(100, s.avg) + '%;background:' + TAGS[s.tag][1] }), h('div', { class: 'rcls', style: 'left:' + Math.min(100, s.class_avg) + '%', title: 'Class average ' + s.class_avg + '%' })),
     h('div', { class: 'rv' }, s.avg + '%')));
   return h('section', { class: 'card rcard' },
-    h('div', { class: 'rhead' }, h('div', { class: 'rschool' }, 'GCM CONVENT SCHOOL'), h('div', { class: 'rtitle' }, 'Weekly Progress Report'), h('div', { class: 'rper' }, fmtDate(d.from) + ' – ' + fmtDate(d.to))),
+    h('div', { class: 'rhead' }, h('div', { class: 'rschool' }, 'GCM CONVENT SCHOOL'), h('div', { class: 'rtitle' }, periodTitle()), h('div', { class: 'rper' }, rangeText(d.from, d.to))),
     h('div', { class: 'rinfo' }, h('div', {}, h('small', {}, 'Student'), h('b', {}, x.name)), h('div', {}, h('small', {}, 'Class'), h('b', {}, d.class)), h('div', {}, h('small', {}, 'Roll no.'), h('b', {}, x.roll_no || '-')), h('div', {}, h('small', {}, 'Admission no.'), h('b', {}, x.admission_no || '-')),
       x.father_name && h('div', {}, h('small', {}, 'Parent / Guardian'), h('b', {}, x.father_name))),
     x.tests + x.absent === 0 ? emptyState('report', 'No approved tests in this period.') : [
       h('div', { class: 'rsum' }, h('div', {}, h('small', {}, 'Overall average'), h('b', { class: 'big' }, x.tests ? x.avg + '%' : '-')), h('div', {}, h('small', {}, 'Performance'), tag(x.tag)), h('div', {}, h('small', {}, 'Tests taken'), h('b', {}, x.tests)), h('div', {}, h('small', {}, 'Absent / exempt'), h('b', {}, x.absent)), conductSum(x.conduct)),
+      d.days > 45 && x.trend && x.trend.length > 1 && [h('h4', {}, 'Month-wise average'), h('div', { class: 'rbars' }, x.trend.map((t) => h('div', { class: 'rbar' }, h('div', { class: 'rl' }, new Date(+t.month.slice(0, 4), +t.month.slice(5) - 1, 1).toLocaleDateString(undefined, { month: 'short', year: '2-digit' })),
+        h('div', { class: 'rtrack' }, h('div', { class: 'rfill', style: 'width:' + Math.min(100, t.avg) + '%;background:' + TAGS[perfTagJS(t.avg)][1] })), h('div', { class: 'rv' }, t.avg + '%'))))],
       x.subjects.length > 0 && [h('h4', {}, 'Subject-wise average'), h('div', { class: 'rbars' }, bars), h('div', { class: 'small mute' }, 'Coloured bar = student · marker line = class average')],
       h('h4', {}, 'Test details'),
       h('div', { class: 'tscroll' }, h('table', { class: 'tbl' }, h('thead', {}, h('tr', {}, ['Date', 'Test', 'Subject', 'Marks', '%', 'Class avg', 'Remark'].map((c) => h('th', {}, c)))),

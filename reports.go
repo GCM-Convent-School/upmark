@@ -19,6 +19,12 @@ type reportTest struct {
 	Tag      string  `json:"tag"`
 }
 
+type monthAvg struct {
+	Month string  `json:"month"`
+	Avg   float64 `json:"avg"`
+	Tests int     `json:"tests"`
+}
+
 type reportSubject struct {
 	Subject  string  `json:"subject"`
 	Avg      float64 `json:"avg"`
@@ -42,6 +48,7 @@ type studentReport struct {
 	Absent    int              `json:"absent"`
 	Subjects  []*reportSubject `json:"subjects"`
 	Detail    []reportTest     `json:"detail"`
+	Trend     []monthAvg       `json:"trend"`   // month-by-month average, for long periods
 	Conduct   conductTotals    `json:"conduct"` // merits and demerits this academic year
 	fid       string
 }
@@ -67,6 +74,22 @@ func (a *App) apiStudentReports(w http.ResponseWriter, r *http.Request, u *User)
 	}
 	to := time.Now()
 	from := to.AddDate(0, 0, -(days - 1))
+	// an explicit date range (custom, quarterly, half-yearly, yearly) replaces "last N days"
+	if fs, ts := q.Get("from"), q.Get("to"); fs != "" || ts != "" {
+		f, e1 := time.Parse("2006-01-02", fs)
+		t, e2 := time.Parse("2006-01-02", ts)
+		if e1 != nil || e2 != nil {
+			return bad("Dates must look like 2026-04-01")
+		}
+		if t.Before(f) {
+			return bad("The end date is before the start date")
+		}
+		if t.Sub(f) > 400*24*time.Hour {
+			return bad("Choose a range of at most 13 months")
+		}
+		from, to = f, t
+		days = int(t.Sub(f).Hours()/24) + 1
+	}
 	fromS, toS := from.Format("2006-01-02"), to.Format("2006-01-02")
 
 	// class averages per test+subject (absent / exempt excluded)
@@ -116,6 +139,11 @@ func (a *App) apiStudentReports(w http.ResponseWriter, r *http.Request, u *User)
 	subj := map[int64]map[string]*reportSubject{}
 	sums := map[int64]float64{}
 	counts := map[int64]int{}
+	type mk struct {
+		sid   int64
+		month string
+	}
+	msum, mcnt := map[mk]float64{}, map[mk]int{}
 	for rr.Next() {
 		var sid, eid int64
 		var date, sub, topic, subject, status string
@@ -144,6 +172,10 @@ func (a *App) apiStudentReports(w http.ResponseWriter, r *http.Request, u *User)
 		x.Detail = append(x.Detail, t)
 		sums[sid] += *total / max * 100
 		counts[sid]++
+		if len(date) >= 7 {
+			msum[mk{sid, date[:7]}] += *total / max * 100
+			mcnt[mk{sid, date[:7]}]++
+		}
 		if subj[sid] == nil {
 			subj[sid] = map[string]*reportSubject{}
 		}
@@ -180,6 +212,13 @@ func (a *App) apiStudentReports(w http.ResponseWriter, r *http.Request, u *User)
 			s.Tag = perfTag(s.Avg)
 		}
 		sort.Slice(x.Subjects, func(i, j int) bool { return x.Subjects[i].Subject < x.Subjects[j].Subject })
+		x.Trend = []monthAvg{}
+		for k, n := range mcnt {
+			if k.sid == id {
+				x.Trend = append(x.Trend, monthAvg{Month: k.month, Avg: round1(msum[k] / float64(n)), Tests: n})
+			}
+		}
+		sort.Slice(x.Trend, func(i, j int) bool { return x.Trend[i].Month < x.Trend[j].Month })
 		out = append(out, x)
 	}
 	writeJSON(w, 200, map[string]any{"students": out, "from": fromS, "to": toS, "days": days, "class": groupLabel(class, section), "academic_year": a.academicYear(),
