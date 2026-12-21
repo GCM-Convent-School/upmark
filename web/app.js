@@ -1736,6 +1736,7 @@ async function pgAdminApi() {
   const reload = () => api('GET', '/admin/api-keys').then((x) => draw(x.keys));
   const name = h('input', { id: 'key-name', placeholder: 'e.g. School app', style: 'min-width:220px' });
   const classes = h('input', { id: 'key-classes', placeholder: 'All classes (or e.g. Grade 8, Grade 9)', style: 'flex:1;min-width:220px' });
+  const rate = h('input', { id: 'key-rate', type: 'number', min: 10, max: 6000, value: 120, title: 'Calls per minute', style: 'width:110px' });
   const sel = new Set(d.scopes);
   const help = { 'marks:read': 'marks and test lists', 'analytics:read': 'summaries, ranks, comparisons', 'students:read': 'student list', 'pii:read': 'names and parent mobile numbers', 'links:create': 'one-click parent links' };
   const chips = h('div', { class: 'chips', style: 'margin-top:8px' });
@@ -1744,7 +1745,7 @@ async function pgAdminApi() {
   const create = async (e) => {
     e.target.disabled = true;
     try {
-      const r = await api('POST', '/admin/api-keys', { name: name.value, scopes: [...sel], classes: classes.value.split(',').map((c) => c.trim()).filter(Boolean) });
+      const r = await api('POST', '/admin/api-keys', { name: name.value, scopes: [...sel], rate_per_min: +rate.value || 120, classes: classes.value.split(',').map((c) => c.trim()).filter(Boolean) });
       fill(shown, h('div', { class: 'banner ok', id: 'new-key' }, h('b', {}, 'Copy this key now. It is shown only once.'), h('div', { style: 'margin:8px 0' }, h('code', { id: 'new-key-text', style: 'word-break:break-all;font-size:.95rem' }, r.key)),
         h('button', { class: 'btn sm', onclick: () => { navigator.clipboard && navigator.clipboard.writeText(r.key); toast('Key copied'); } }, 'Copy key')));
       name.value = ''; await reload();
@@ -1752,15 +1753,16 @@ async function pgAdminApi() {
     e.target.disabled = false;
   };
   const draw = (keys) => fill(list, keys.length === 0 ? emptyState('layers', 'No keys yet. Create one for the school app above.') : h('div', { class: 'tscroll' }, h('table', { class: 'tbl' },
-    h('thead', {}, h('tr', {}, ['Name', 'Key', 'Can read', 'Classes', 'Last used', 'Calls (24h)', ''].map((t) => h('th', {}, t)))),
+    h('thead', {}, h('tr', {}, ['Name', 'Key', 'Can read', 'Classes', 'Rate', 'Last used', 'Calls (24h)', ''].map((t) => h('th', {}, t)))),
     h('tbody', {}, keys.map((k) => h('tr', { class: k.revoked_at ? 'mute' : '' }, h('td', {}, h('b', {}, k.name), h('div', { class: 'small mute' }, 'by ' + k.created_by)), h('td', {}, h('code', {}, k.prefix + '…')),
-      h('td', {}, k.scopes.join(', ')), h('td', {}, k.classes.length ? k.classes.join(', ') : 'All'), h('td', {}, k.last_used_at ? fmtTs(k.last_used_at) : 'never'),
+      h('td', {}, k.scopes.join(', ')), h('td', {}, k.classes.length ? k.classes.join(', ') : 'All'),
+      h('td', {}, k.rate_per_min + '/min', !k.revoked_at && [' ', h('button', { class: 'btn sm quiet', onclick: async () => { const v = prompt('Calls per minute for "' + k.name + '" (10 to 6000)', k.rate_per_min); if (v === null) return; try { await api('PUT', '/admin/api-keys/' + k.id, { rate_per_min: +v }); toast('Rate limit changed'); reload(); } catch (x) { toast(x.message, true); } } }, 'Change')]), h('td', {}, k.last_used_at ? fmtTs(k.last_used_at) : 'never'),
       h('td', {}, k.calls_24h + (k.errors_24h ? ' (' + k.errors_24h + ' errors)' : '')),
       h('td', {}, k.revoked_at ? h('span', { class: 'badge s-attn' }, 'revoked') : h('button', { class: 'btn sm ghost', onclick: async () => { if (!(await ask('Revoke "' + k.name + '"?', 'Anything using this key stops working at once. This cannot be undone.', 'Revoke'))) return; try { await api('POST', '/admin/api-keys/' + k.id + '/revoke', {}); toast('Key revoked'); reload(); } catch (x) { toast(x.message, true); } } }, 'Revoke'))))))));
   draw(d.keys);
   shellMount({ title: 'API keys', sub: 'Let another school system read approved marks', content: [
     h('div', { class: 'card' }, h('h3', {}, 'New key'), h('div', { class: 'small mute', style: 'margin-bottom:10px' }, 'Keys can only be made here. Only approved tests are ever shared; drafts are not.'),
-      h('div', { class: 'row', style: 'gap:10px;flex-wrap:wrap' }, name, classes), chips,
+      h('div', { class: 'row', style: 'gap:10px;flex-wrap:wrap' }, name, classes, h('label', { class: 'small mute' }, 'Calls a minute ', rate)), chips,
       h('div', { style: 'margin-top:12px' }, h('button', { class: 'btn', id: 'key-create', onclick: create }, 'Create key')), shown),
     h('div', { class: 'card' }, h('h3', {}, 'Keys'), list),
     h('div', { class: 'card' }, h('h3', {}, 'How to call it'),

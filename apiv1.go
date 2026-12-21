@@ -336,7 +336,12 @@ func (w window) json() map[string]any {
 	return map[string]any{"from": w.From, "to": w.To, "days": w.Days}
 }
 
-type filt struct{ subjects, cats map[string]bool }
+// filt narrows rows. eids and section are applied in SQL (used by the class-wide marks endpoint).
+type filt struct {
+	subjects, cats map[string]bool
+	eids           []int64
+	section        string
+}
 
 func parseFilt(q url.Values) filt {
 	return filt{subjects: csvSet(q.Get("subject")), cats: csvSet(q.Get("category"))}
@@ -379,6 +384,16 @@ func (a *App) loadRows(classes []string, sid int64, win window, f filt) ([]mrow,
 	if sid != 0 {
 		q += ` AND r.student_id=?`
 		args = append(args, sid)
+	}
+	if len(f.eids) > 0 {
+		q += ` AND e.id IN (` + placeholders(len(f.eids)) + `)`
+		for _, id := range f.eids {
+			args = append(args, id)
+		}
+	}
+	if f.section != "" {
+		q += ` AND UPPER(e.section)=?`
+		args = append(args, f.section)
 	}
 	rows, err := a.db.Query(q+` ORDER BY e.exam_date, e.id, r.subject, r.student_id`, args...)
 	if err != nil {
@@ -897,6 +912,80 @@ func (a *App) v1StudentSummary(w http.ResponseWriter, r *http.Request, k *apiKey
 		return writeCSV(w, "summary-"+st.Adm, []string{"subject", "avg_pct", "class_avg_pct", "tests", "rank", "of", "delta_pct"}, tab)
 	}
 	return a.reply(w, r, pick(q, out), nil)
+}
+
+// v1ClassMarks returns every approved mark of a class in one paged call: one row per student, test and subject.
+// It exists so another system can sync a whole class without one call per student.
+func (a *App) v1ClassMarks(w http.ResponseWriter, r *http.Request, k *apiKey) error {
+	class, err := a.canonicalClass(k, r.PathValue("class"))
+	if err != nil {
+		return err
+	}
+	q := r.URL.Query()
+	f := parseFilt(q)
+	for _, p := range strings.Split(q.Get("exam_id"), ",") {
+		if p = strings.TrimSpace(p); p != "" {
+			id, err := strconv.ParseInt(p, 10, 64)
+			if err != nil || id < 1 {
+				return bad("exam_id must be a comma separated list of test numbers")
+			}
+			f.eids = append(f.eids, id)
+		}
+	}
+	if len(f.eids) > 200 {
+		return bad("at most 200 exam_id values per call")
+	}
+	f.section = strings.ToUpper(strings.TrimSpace(q.Get("section")))
+	var win window
+	if len(f.eids) > 0 && q.Get("from") == "" && q.Get("to") == "" && q.Get("days") == "" {
+		win = window{From: "2000-01-01", To: "2999-12-31"} // named tests: no date limit
+	} else if win, err = parseWindow(q); err != nil {
+		return err
+	}
+	rows, err := a.loadRows([]string{class}, 0, win, f)
+	if err != nil {
+		return err
+	}
+	roster, err := a.classStudents(class)
+	if err != nil {
+		return err
+	}
+	limit, off := pageParams(q, 1000, 5000)
+	if wantCSV(q) {
+		limit, off = len(rows)+1, 0
+	}
+	if off > len(rows) {
+		off = len(rows)
+	}
+	end, next := off+limit, ""
+	if end < len(rows) {
+		next = strconv.Itoa(end)
+	} else {
+		end = len(rows)
+	}
+	marks := make([]map[string]any, 0, end-off)
+	for _, m := range rows[off:end] {
+		row := map[string]any{"admission_no": "", "exam_id": m.eid, "section": m.section, "date": m.date, "category": m.category, "test": m.subType, "topic": m.topic,
+			"subject": m.subject, "status": m.status, "score": nil, "max": m.max, "pct": nil, "tag": nil}
+		if st := roster[m.sid]; st != nil {
+			row["admission_no"] = st.Adm
+			if k.pii() {
+				row["name"] = st.Name
+			}
+		}
+		if m.scored {
+			row["score"], row["pct"], row["tag"] = m.total, r1(m.pct), perfTag(m.pct)
+		}
+		marks = append(marks, pick(q, row))
+	}
+	if wantCSV(q) {
+		var tab [][]string
+		for _, m := range marks {
+			tab = append(tab, []string{cell(m["admission_no"]), cell(m["exam_id"]), cell(m["section"]), cell(m["date"]), cell(m["category"]), cell(m["test"]), cell(m["subject"]), cell(m["status"]), cell(m["score"]), cell(m["max"]), cell(m["pct"])})
+		}
+		return writeCSV(w, "class-marks-"+class, []string{"admission_no", "exam_id", "section", "date", "category", "test", "subject", "status", "score", "max", "pct"}, tab)
+	}
+	return a.reply(w, r, map[string]any{"class": class, "period": win.json(), "count": len(marks), "marks": marks}, map[string]any{"next_cursor": next})
 }
 
 func (a *App) v1ClassSummary(w http.ResponseWriter, r *http.Request, k *apiKey) error {
@@ -1497,6 +1586,7 @@ func (a *App) apiV1Routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/students", a.v1("students:read", a.v1Students))
 	mux.HandleFunc("GET /v1/students/{adm}/marks", a.v1("marks:read", a.v1StudentMarks))
 	mux.HandleFunc("GET /v1/students/{adm}/summary", a.v1("analytics:read", a.v1StudentSummary))
+	mux.HandleFunc("GET /v1/classes/{class}/marks", a.v1("marks:read", a.v1ClassMarks))
 	mux.HandleFunc("GET /v1/classes/{class}/summary", a.v1("analytics:read", a.v1ClassSummary))
 	mux.HandleFunc("GET /v1/school/summary", a.v1("analytics:read", a.v1SchoolSummary))
 	mux.HandleFunc("GET /v1/exams", a.v1("marks:read", a.v1Exams))
@@ -1521,6 +1611,7 @@ func (a *App) apiV1Routes(mux *http.ServeMux) {
 
 	mux.HandleFunc("GET /api/admin/api-keys", a.wrap("admin", a.adminKeyList))
 	mux.HandleFunc("POST /api/admin/api-keys", a.wrap("admin", a.adminKeyCreate))
+	mux.HandleFunc("PUT /api/admin/api-keys/{id}", a.wrap("admin", a.adminKeyUpdate))
 	mux.HandleFunc("POST /api/admin/api-keys/{id}/revoke", a.wrap("admin", a.adminKeyRevoke))
 	mux.HandleFunc("GET /api/admin/api-keys/{id}/audit", a.wrap("admin", a.adminKeyAudit))
 }
@@ -1636,5 +1727,43 @@ func (a *App) adminKeyAudit(w http.ResponseWriter, r *http.Request, u *User) err
 		out = append(out, map[string]any{"ts": ts, "method": method, "path": path, "status": status, "bytes": size, "ms": ms})
 	}
 	writeJSON(w, 200, map[string]any{"calls": out})
+	return nil
+}
+
+// adminKeyUpdate changes the rate limit and/or class limit of a live key without replacing it.
+func (a *App) adminKeyUpdate(w http.ResponseWriter, r *http.Request, u *User) error {
+	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	var in struct {
+		Rate    *int      `json:"rate_per_min"`
+		Classes *[]string `json:"classes"`
+	}
+	if err := decode(r, &in); err != nil {
+		return err
+	}
+	if in.Rate == nil && in.Classes == nil {
+		return bad("Nothing to change")
+	}
+	if in.Rate != nil {
+		if *in.Rate < 10 || *in.Rate > 6000 {
+			return bad("Rate limit must be between 10 and 6000 calls a minute")
+		}
+		if res, err := a.db.Exec(`UPDATE api_keys SET rate_per_min=? WHERE id=? AND revoked_at=''`, *in.Rate, id); err != nil {
+			return err
+		} else if n, _ := res.RowsAffected(); n == 0 {
+			return notFound("No active key with that id")
+		}
+	}
+	if in.Classes != nil {
+		var cl []string
+		for _, c := range *in.Classes {
+			if c = strings.TrimSpace(c); c != "" {
+				cl = append(cl, c)
+			}
+		}
+		if _, err := a.db.Exec(`UPDATE api_keys SET class_limit=? WHERE id=? AND revoked_at=''`, strings.Join(cl, ","), id); err != nil {
+			return err
+		}
+	}
+	writeJSON(w, 200, map[string]any{"ok": true})
 	return nil
 }

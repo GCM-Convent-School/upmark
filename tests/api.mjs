@@ -130,6 +130,34 @@ console.log('Roster');
 r = await K('/v1/students?class=Grade%208&limit=10'); ok(r.data.count === 10 && r.meta.next_cursor && r.data.students[0].father_mobile, 'Roster pages with parent contacts');
 r = await v1(marksOnly)('/v1/students'); ok(r.status === 403, 'Roster needs students:read');
 
+console.log('Class-wide marks in one paged call');
+r = await K('/v1/classes/Grade%208/marks?days=30');
+ok(r.status === 200 && r.data.count === roster.length * 3 && r.data.marks.every((m) => m.admission_no && m.exam_id && m.name !== undefined), 'One row per student, test and subject (' + r.data.count + '), with admission_no and exam_id');
+const m0 = r.data.marks.find((m) => m.admission_no === adm(0).toUpperCase() && m.exam_id === exHindi);
+ok(m0 && m0.pct === hindiPct(0) && m0.subject === 'Hindi' && m0.max === 20 && m0.tag === 'average', 'Fields match the per-student marks endpoint');
+let all = [], cur = '', pages = 0;
+do { r = await K('/v1/classes/Grade%208/marks?days=30&limit=50' + (cur ? '&cursor=' + cur : '')); all.push(...r.data.marks); cur = r.meta.next_cursor; pages++; } while (cur);
+ok(pages === 3 && all.length === roster.length * 3 && new Set(all.map((m) => m.admission_no + m.exam_id + m.subject)).size === all.length, 'Paging with limit=50 walks all rows once (' + pages + ' pages)');
+r = await K('/v1/classes/Grade%208/marks?exam_id=' + exHindi); ok(r.data.count === roster.length && r.data.marks.every((m) => m.exam_id === exHindi), 'exam_id picks one test');
+r = await K('/v1/classes/Grade%208/marks?exam_id=' + exOld + ',' + exMath); ok(r.data.count === roster.length * 2, 'exam_id takes several tests, with no date limit (one is 10 days old)');
+r = await K('/v1/classes/Grade%208/marks?exam_id=' + exOld + '&days=3'); ok(r.data.count === 0, 'An explicit window still applies');
+r = await K('/v1/classes/Grade%208/marks?exam_id=' + exDraft); ok(r.data.count === 0, 'A draft test number returns nothing');
+r = await K('/v1/classes/Grade%208/marks?days=30&section=Z'); ok(r.data.count === 0, 'section filter');
+r = await K('/v1/classes/Grade%208/marks?days=30&subject=mathematics'); ok(r.data.count === roster.length, 'subject filter');
+r = await K('/v1/classes/Grade%208/marks?days=30&format=csv'); ok(/^admission_no,exam_id/.test(r.text) && r.text.trim().split('\n').length === roster.length * 3 + 1, 'CSV has every row');
+ok((await K('/v1/classes/Grade%208/marks?exam_id=abc')).status === 400, 'A bad exam_id is a 400');
+r = await v1(noPii)('/v1/classes/Grade%208/marks?days=30&limit=2'); ok(r.data.marks[0].name === undefined && r.data.marks[0].admission_no, 'Names only with pii:read');
+ok((await v1(g10only)('/v1/classes/Grade%208/marks')).status === 403, 'Class-limited key refused');
+ok((await v1(marksOnly)('/v1/classes/Grade%208/marks?limit=1')).status === 200, 'marks:read is enough');
+ok((await K('/v1/classes/Grade%2099/marks')).status === 404, 'Unknown class is a 404');
+
+console.log('A key keeps working while its rate limit is raised');
+ok((await A('PUT', '/admin/api-keys/' + full.id, { rate_per_min: 600 })).status === 403, 'A teacher cannot change a key');
+ok((await admin('PUT', '/admin/api-keys/' + full.id, { rate_per_min: 5 })).status === 400, 'Rate limit below 10 is refused');
+ok((await admin('PUT', '/admin/api-keys/' + full.id, { rate_per_min: 600 })).status === 200, 'Admin raises the key to 600 a minute');
+r = await K('/v1/whoami'); ok(r.data.rate_per_min === 600 && r.headers.get('x-ratelimit-limit') === '600', 'The same key now has 600 a minute');
+ok((await admin('GET', '/admin/api-keys')).data.keys.find((k) => k.id === full.id).rate_per_min === 600, 'The admin list shows it');
+
 console.log('One-click parent link: the admission number, no expiry');
 r = await K('/v1/links', { admission_no: adm(0) });
 ok(r.status === 200 && r.data.url.endsWith('/#/l/' + encodeURIComponent(adm(0).toUpperCase())), 'Link is the app address plus the admission number');
@@ -198,7 +226,7 @@ console.log('Public documentation at /api/docs');
 res = await fetch(BASE + '/api/docs'); const html = await res.text();
 ok(res.status === 200 && /text\/html/.test(res.headers.get('content-type')) && html.includes('UpMark API') && html.includes('/api-docs.js'), 'The docs page opens without a key');
 res = await fetch(BASE + '/api/docs/openapi.json'); const spec = await res.json();
-ok(res.status === 200 && spec.openapi.startsWith('3.') && Object.keys(spec.paths).length === 13, 'OpenAPI spec lists 13 paths');
+ok(res.status === 200 && spec.openapi.startsWith('3.') && Object.keys(spec.paths).length === 14, 'OpenAPI spec lists 14 paths');
 ok((await fetch(BASE + '/api-docs.js')).status === 200 && (await fetch(BASE + '/api-docs.css')).status === 200, 'Docs script and styles are served');
 // every documented GET really exists and answers 200 with a full key
 let bad = [];

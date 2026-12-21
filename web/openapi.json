@@ -652,6 +652,204 @@
     }
    }
   },
+  "/v1/classes/{class}/marks": {
+   "get": {
+    "tags": [
+     "Class and school"
+    ],
+    "summary": "Every approved mark of a class",
+    "operationId": "classMarks",
+    "x-scope": "marks:read",
+    "description": "One row per student, test and subject: the same fields as `/v1/students/{adm}/marks` plus `admission_no`, `exam_id` and `section` (and `name` with `pii:read`). Use it to sync a whole class without one call per student. Rows are ordered by test date, test, subject and student, and paged with `limit` (default 1000, max 5000) and `cursor`. Name specific tests with `exam_id` (comma separated, up to 200; see `GET /v1/exams`) and the date window is then unlimited unless you give one.",
+    "parameters": [
+     {
+      "name": "class",
+      "in": "path",
+      "description": "Class name, any case.",
+      "schema": {
+       "type": "string"
+      },
+      "required": true,
+      "example": "Grade 8"
+     },
+     {
+      "name": "days",
+      "in": "query",
+      "description": "Window length in days, ending today. Default 30, max 366. Ignored when from and to are given.",
+      "schema": {
+       "type": "integer",
+       "default": 30
+      },
+      "example": 7
+     },
+     {
+      "name": "from",
+      "in": "query",
+      "description": "Start date, YYYY-MM-DD. Use with `to`.",
+      "schema": {
+       "type": "string"
+      },
+      "example": "2026-12-07"
+     },
+     {
+      "name": "to",
+      "in": "query",
+      "description": "End date, YYYY-MM-DD, inclusive.",
+      "schema": {
+       "type": "string"
+      },
+      "example": "2026-12-14"
+     },
+     {
+      "name": "subject",
+      "in": "query",
+      "description": "Only these subjects. Comma separated, case-insensitive.",
+      "schema": {
+       "type": "string"
+      },
+      "example": "Hindi,Mathematics"
+     },
+     {
+      "name": "category",
+      "in": "query",
+      "description": "Only these test categories or test names (for example `Formative` or `FA1`). Comma separated.",
+      "schema": {
+       "type": "string"
+      },
+      "example": "Formative"
+     },
+     {
+      "name": "exam_id",
+      "in": "query",
+      "description": "Only these tests, comma separated.",
+      "schema": {
+       "type": "string"
+      },
+      "example": "12,13"
+     },
+     {
+      "name": "section",
+      "in": "query",
+      "description": "One section.",
+      "schema": {
+       "type": "string"
+      },
+      "example": "A"
+     },
+     {
+      "name": "limit",
+      "in": "query",
+      "description": "Page size.",
+      "schema": {
+       "type": "integer"
+      }
+     },
+     {
+      "name": "cursor",
+      "in": "query",
+      "description": "Opaque cursor from `meta.next_cursor` of the previous page.",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "format",
+      "in": "query",
+      "description": "`csv` returns the main table of the endpoint as a CSV file instead of JSON.",
+      "schema": {
+       "type": "string",
+       "enum": [
+        "json",
+        "csv"
+       ]
+      }
+     },
+     {
+      "name": "fields",
+      "in": "query",
+      "description": "Keep only these top-level keys of the result (comma separated). Smaller payload.",
+      "schema": {
+       "type": "string"
+      },
+      "example": "overall,subjects"
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "A page of marks",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Envelope"
+        },
+        "example": {
+         "data": {
+          "class": "Grade 8",
+          "period": {
+           "from": "2026-12-08",
+           "to": "2026-12-14",
+           "days": 7
+          },
+          "count": 2,
+          "marks": [
+           {
+            "admission_no": "ADM20221011",
+            "exam_id": 12,
+            "section": "A",
+            "date": "2026-12-12",
+            "category": "Formative",
+            "test": "FA2",
+            "topic": "",
+            "subject": "Hindi",
+            "status": "",
+            "score": 8,
+            "max": 20,
+            "pct": 40,
+            "tag": "average",
+            "name": "Aditya Sharma"
+           },
+           {
+            "admission_no": "ADM20221012",
+            "exam_id": 12,
+            "section": "A",
+            "date": "2026-12-12",
+            "category": "Formative",
+            "test": "FA2",
+            "topic": "",
+            "subject": "Hindi",
+            "status": "AB",
+            "score": null,
+            "max": 20,
+            "pct": null,
+            "tag": null,
+            "name": "Aarav Verma"
+           }
+          ]
+         },
+         "meta": {
+          "generated_at": "2026-12-14T09:30:00Z",
+          "data_through": "2026-12-14T09:12:41Z",
+          "next_cursor": "1000"
+         }
+        }
+       }
+      }
+     },
+     "304": {
+      "description": "Not modified. Sent when `If-None-Match` matches the ETag of the data."
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "429": {
+      "$ref": "#/components/responses/RateLimited"
+     }
+    }
+   }
+  },
   "/v1/classes/{class}/summary": {
    "get": {
     "tags": [
