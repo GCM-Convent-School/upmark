@@ -113,6 +113,13 @@ CREATE TABLE IF NOT EXISTS attendance(
   student_id INTEGER NOT NULL, month TEXT NOT NULL, present REAL NOT NULL,
   updated_by INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL, PRIMARY KEY(student_id, month));
 
+CREATE TABLE IF NOT EXISTS student_notes(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, student_id INTEGER NOT NULL, author_id INTEGER NOT NULL, author_name TEXT NOT NULL,
+  category TEXT NOT NULL DEFAULT 'General', body TEXT NOT NULL, created_at TEXT NOT NULL, edited_at TEXT NOT NULL DEFAULT '',
+  deleted_at TEXT NOT NULL DEFAULT '', deleted_by TEXT NOT NULL DEFAULT '');
+CREATE INDEX IF NOT EXISTS idx_notes_student ON student_notes(student_id, id);
+CREATE INDEX IF NOT EXISTS idx_notes_author ON student_notes(author_id, id);
+
 CREATE TABLE IF NOT EXISTS api_keys(
   id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, prefix TEXT NOT NULL, key_hash TEXT NOT NULL UNIQUE,
   scopes TEXT NOT NULL, class_limit TEXT NOT NULL DEFAULT '', rate_per_min INTEGER NOT NULL DEFAULT 120,

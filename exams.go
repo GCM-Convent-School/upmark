@@ -111,6 +111,7 @@ func (a *App) routes(mux *http.ServeMux) {
 	a.instructorRoutes(mux)
 	a.adminRoutes(mux)
 	a.apiV1Routes(mux)
+	a.noteRoutes(mux)
 }
 
 // ---------- scope ----------

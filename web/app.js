@@ -210,10 +210,10 @@ function viewParentEntry() {
 const NAV = {
   teacher: () => [
     { sec: 'MARKS', items: [['dashboard', 'Today', 'home'], ['new', 'New test', 'plus'], ['tests', 'My tests', 'list'], ['updates', 'Updates', 'bell', S.notes.unread]] },
-    { sec: 'CLASSES', items: [['reports', 'Weekly reports', 'report'], ['classes', 'My classes', 'users'], ['conduct', 'Merits & demerits', 'star'], ['attendance', 'Attendance', 'cal']] },
+    { sec: 'CLASSES', items: [['reports', 'Weekly reports', 'report'], ['classes', 'My classes', 'users'], ['conduct', 'Merits & demerits', 'star'], ['attendance', 'Attendance', 'cal'], ['notes', 'Notes', 'msg']] },
   ],
   admin: () => [
-    { sec: 'WORKSPACE', items: [['a/dashboard', 'Pulse', 'pulse'], ['a/approvals', 'Approvals', 'inbox', S.counts && (S.counts.counts.pending_approvals + S.counts.counts.pending_corrections)], ['a/marks', 'Marks explorer', 'list'], ['a/analysis', 'Weekly analysis', 'chart'], ['a/insights', 'Insights', 'pulse'], ['a/reports', 'Student reports', 'report'], ['a/conduct', 'Merits & demerits', 'star'], ['a/attendance', 'Attendance', 'cal'], ['a/corrections', 'Corrections log', 'clock']] },
+    { sec: 'WORKSPACE', items: [['a/dashboard', 'Pulse', 'pulse'], ['a/approvals', 'Approvals', 'inbox', S.counts && (S.counts.counts.pending_approvals + S.counts.counts.pending_corrections)], ['a/marks', 'Marks explorer', 'list'], ['a/analysis', 'Weekly analysis', 'chart'], ['a/insights', 'Insights', 'pulse'], ['a/reports', 'Student reports', 'report'], ['a/conduct', 'Merits & demerits', 'star'], ['a/attendance', 'Attendance', 'cal'], ['a/notes', 'Notes', 'msg'], ['a/corrections', 'Corrections log', 'clock']] },
     { sec: 'SCHOOL', items: [['a/classes', 'Classes', 'school'], ['a/students', 'Students', 'student'], ['a/allocations', 'Teacher allocation', 'layers'], ['a/teachers', 'Teachers', 'teacher']] },
     { sec: 'ERP', items: [['a/sync', 'Frappe sync', 'refresh'], ['a/api', 'API keys', 'layers']] },
   ],
@@ -274,8 +274,8 @@ async function render() {
     const r = rawRoute();
     if (r.startsWith('exam/')) return openExam(+r.slice(5), { noPush: true });
     const pages = isAdmin()
-      ? { 'a/marks': pgAdminMarks, 'a/approvals': pgAdminApprovals, 'a/analysis': pgAdminAnalysis, 'a/reports': pgReports, 'a/corrections': pgAdminCorrections, 'a/classes': pgAdminClasses, 'a/students': pgAdminStudents, 'a/allocations': pgAdminAllocations, 'a/teachers': pgAdminTeachers, 'a/sync': pgAdminSync, 'a/api': pgAdminApi, 'a/insights': pgAdminInsights, 'a/conduct': pgConduct, 'a/attendance': pgAttendance }
-      : { classes: pgClasses, reports: pgReports, new: pgNewTest, tests: () => pgTests(''), drafts: () => pgTests('draft'), updates: pgUpdates, conduct: pgConduct, attendance: pgAttendance };
+      ? { 'a/marks': pgAdminMarks, 'a/approvals': pgAdminApprovals, 'a/analysis': pgAdminAnalysis, 'a/reports': pgReports, 'a/corrections': pgAdminCorrections, 'a/classes': pgAdminClasses, 'a/students': pgAdminStudents, 'a/allocations': pgAdminAllocations, 'a/teachers': pgAdminTeachers, 'a/sync': pgAdminSync, 'a/api': pgAdminApi, 'a/insights': pgAdminInsights, 'a/conduct': pgConduct, 'a/attendance': pgAttendance, 'a/notes': pgNotes }
+      : { classes: pgClasses, reports: pgReports, new: pgNewTest, tests: () => pgTests(''), drafts: () => pgTests('draft'), updates: pgUpdates, conduct: pgConduct, attendance: pgAttendance, notes: pgNotes };
     const fn = pages[r] || (isAdmin() ? pgAdminDashboard : pgDashboard);
     await fn();
   } catch (e) { if (S.me) shellMount({ title: e.offline ? 'Offline' : 'Something went wrong', content: h('div', { class: 'banner bad' }, e.offline ? 'This page needs a connection. Your Today screen and open marking sheets still work offline.' : e.message) }); }
@@ -1977,7 +1977,7 @@ function drawSchool(out, s) {
 }
 
 // ---------- staff: per-student weekly report (screen + print) ----------
-const R = { cls: null, sid: '', period: 'week', from: '', to: '' };
+const R = { sel: null, sid: '', period: 'week', from: '', to: '' };
 const PERIODS = [['week', 'Last 7 days', 'Weekly Progress Report'], ['month', 'Last 30 days', 'Progress Report'], ['quarter', 'Quarterly (last 3 months)', 'Quarterly Progress Report'],
   ['half', 'Half-yearly (last 6 months)', 'Half-Yearly Progress Report'], ['year', 'Full year (last 12 months)', 'Annual Progress Report'], ['custom', 'Custom date range…', 'Progress Report']];
 const ymd = (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
@@ -1992,39 +1992,83 @@ function periodRange() {
 }
 const periodTitle = () => PERIODS.find((p) => p[0] === R.period)[2];
 const rangeText = (a, b) => fmtDate(a) + (a.slice(0, 4) !== b.slice(0, 4) ? ' ' + a.slice(0, 4) : '') + ' – ' + fmtDate(b) + ' ' + b.slice(0, 4);
+// A dropdown of checkboxes: pick one or several, search, select all / clear. Used to choose which classes a page shows.
+function multiPick({ label, options, selected, onChange, id }) {
+  const btn = h('summary', { class: 'mp-btn', id }), list = h('div', { class: 'mp-list' });
+  const search = h('input', { type: 'search', placeholder: 'Search…', 'aria-label': 'Search ' + label.toLowerCase() });
+  let t;
+  const fire = () => { clearTimeout(t); t = setTimeout(onChange, 250); };
+  const text = () => {
+    const n = selected.size, names = options.filter((o) => selected.has(o.key)).map((o) => o.label);
+    return label + ': ' + (n === 0 ? 'none' : n === options.length && n > 1 ? 'all ' + n : n <= 2 ? names.join(', ') : n + ' selected');
+  };
+  const draw = () => {
+    btn.textContent = text();
+    const q = search.value.trim().toLowerCase();
+    fill(list, options.filter((o) => !q || o.label.toLowerCase().includes(q)).map((o) => h('label', { class: 'mp-row' },
+      h('input', { type: 'checkbox', checked: selected.has(o.key), onchange: (e) => { e.target.checked ? selected.add(o.key) : selected.delete(o.key); btn.textContent = text(); fire(); } }), o.label)));
+  };
+  search.addEventListener('input', draw);
+  draw();
+  return h('details', { class: 'mp noprint' }, btn, h('div', { class: 'mp-panel' }, search,
+    h('div', { class: 'row', style: 'gap:6px;margin:8px 0' },
+      h('button', { type: 'button', class: 'btn sm ghost', onclick: () => { options.forEach((o) => selected.add(o.key)); draw(); fire(); } }, 'Select all'),
+      h('button', { type: 'button', class: 'btn sm ghost', onclick: () => { selected.clear(); draw(); fire(); } }, 'Clear')), list));
+}
+document.addEventListener('click', (e) => document.querySelectorAll('details.mp[open]').forEach((d) => { if (!d.contains(e.target)) d.open = false; }));
+const gKey = (g) => g.class_name + '\x00' + g.section;
+
 async function pgReports() {
   const scope = await api('GET', '/scope');
-  const groups = scope.groups;
-  if (!R.cls || !groups.find((g) => g.class_name === R.cls.class_name && g.section === R.cls.section)) R.cls = groups[0] || null;
+  const groups = scope.groups, valid = new Set(groups.map(gKey));
+  R.sel = new Set([...(R.sel || [])].filter((k) => valid.has(k)));
+  if (R.sel.size === 0 && groups[0]) R.sel.add(gKey(groups[0])); // start with one class so the page is never a wall of reports
   const out = h('div');
-  const clsSel = h('select', { style: 'width:auto', onchange: () => { R.cls = groups[+clsSel.value]; R.sid = ''; render(); } }, groups.map((g, i) => h('option', { value: i, selected: R.cls && g.class_name === R.cls.class_name && g.section === R.cls.section }, g.label)));
+  const clsPick = multiPick({ label: 'Classes', id: 'cls-pick', options: groups.map((g) => ({ key: gKey(g), label: g.label })), selected: R.sel, onChange: () => { R.sid = ''; load(); } });
   const daySel = h('select', { style: 'width:auto', 'aria-label': 'Period', onchange: () => { R.period = daySel.value; if (R.period === 'custom' && !R.from) { const r = periodRange(); R.from = r.from; R.to = r.to; } drawDates(); load(); } }, PERIODS.map(([v, l]) => h('option', { value: v, selected: R.period === v }, l)));
   const fromIn = h('input', { type: 'date', 'aria-label': 'From date', style: 'width:auto', onchange: () => { R.from = fromIn.value; if (R.from && R.to) load(); } });
   const toIn = h('input', { type: 'date', 'aria-label': 'To date', style: 'width:auto', onchange: () => { R.to = toIn.value; if (R.from && R.to) load(); } });
   const dates = h('div', { class: 'row', style: 'gap:6px;flex-wrap:nowrap;align-items:center' });
   const drawDates = () => { fromIn.value = R.from; toIn.value = R.to; fill(dates, R.period === 'custom' && [h('span', { class: 'small mute' }, 'From'), fromIn, h('span', { class: 'small mute' }, 'to'), toIn]); };
   drawDates();
-  const stuSel = h('select', { style: 'width:auto;max-width:100%', onchange: () => { R.sid = stuSel.value; load(); } }, h('option', { value: '' }, 'Whole class'));
+  const stuSel = h('select', { style: 'width:auto;max-width:100%', 'aria-label': 'Student', onchange: () => { R.sid = stuSel.value; draw(); } }, h('option', { value: '' }, 'All students'));
   const printBtn = h('button', { class: 'btn', onclick: () => window.print() }, 'Print');
+  const count = h('div', { class: 'small mute noprint', style: 'margin:-4px 0 10px' });
   shellMount({ title: isAdmin() ? 'Student reports' : 'Weekly reports', sub: 'Parents see these automatically each week; print copies here', content: [
     groups.length === 0 ? h('div', { class: 'card' }, emptyState('school', 'No classes are assigned to you yet. Ask the administrator.')) :
-      [h('div', { class: 'row noprint', style: 'margin-bottom:14px;gap:10px;flex-wrap:wrap' }, clsSel, stuSel, daySel, dates, printBtn), out]] });
-  if (!R.cls) return;
-  const base = () => '/reports/students?class_name=' + encodeURIComponent(R.cls.class_name) + '&section=' + encodeURIComponent(R.cls.section) + '&from=' + periodRange().from + '&to=' + periodRange().to;
-  let all = null;
+      [h('div', { class: 'row noprint', style: 'margin-bottom:14px;gap:10px;flex-wrap:wrap' }, clsPick, stuSel, daySel, dates, printBtn), count, out]] });
+  if (groups.length === 0) return;
+  const urlFor = (g) => '/reports/students?class_name=' + encodeURIComponent(g.class_name) + '&section=' + encodeURIComponent(g.section) + '&from=' + periodRange().from + '&to=' + periodRange().to;
+  const cache = {};
+  let loaded = [];
   const load = async () => {
-    if (!all || all.key !== base()) {
-      const d = await api('GET', base()); all = { key: base(), d };
-      fill(stuSel, h('option', { value: '' }, 'Whole class (' + d.students.length + ')'), d.students.map((x) => h('option', { value: x.id, selected: String(x.id) === String(R.sid) }, (x.roll_no ? x.roll_no + '. ' : '') + x.name)));
+    const chosen = groups.filter((g) => R.sel.has(gKey(g)));
+    if (chosen.length === 0) { loaded = []; fill(stuSel, h('option', { value: '' }, 'All students')); count.textContent = ''; return fill(out, h('div', { class: 'card' }, emptyState('school', 'Pick one or more classes above to see their reports.'))); }
+    fill(out, h('div', { class: 'mute', style: 'padding:16px' }, 'Loading…'));
+    try {
+      loaded = await Promise.all(chosen.map(async (g) => { const u = urlFor(g); cache[u] = cache[u] || api('GET', u); return { g, d: await cache[u] }; }));
+    } catch (e) { return fill(out, h('div', { class: 'banner bad' }, e.message)); }
+    if (R.sid && !loaded.some((x) => x.d.students.some((s) => String(s.id) === String(R.sid)))) R.sid = '';
+    const total = loaded.reduce((n, x) => n + x.d.students.length, 0);
+    fill(stuSel, h('option', { value: '' }, 'All students (' + total + ')'), loaded.map(({ g, d }) => h('optgroup', { label: g.label }, d.students.map((x) => h('option', { value: x.id, selected: String(x.id) === String(R.sid) }, (x.roll_no ? x.roll_no + '. ' : '') + x.name)))));
+    draw();
+  };
+  const draw = () => {
+    const blocks = [];
+    let shown = 0;
+    for (const { g, d } of loaded) {
+      const list = d.students.filter((x) => !R.sid || String(x.id) === String(R.sid));
+      if (list.length === 0) continue;
+      const has = list.filter((x) => x.tests + x.absent > 0), none = list.filter((x) => x.tests + x.absent === 0);
+      shown += has.length;
+      const next = isAdmin() ? h('button', { class: 'btn sm', onclick: () => go('a/approvals') }, 'Open approvals') : h('button', { class: 'btn sm', onclick: () => go('new') }, 'Start a test');
+      blocks.push(h('div', { class: 'rclass' },
+        loaded.length > 1 && h('h3', { class: 'rclass-h noprint' }, g.label, h('span', { class: 'small mute', style: 'font-weight:600' }, ' · ' + has.length + ' report' + (has.length === 1 ? '' : 's'))),
+        has.length === 0 ? h('div', { class: 'card' }, emptyState('report', 'No approved tests for ' + d.class + ' between ' + rangeText(d.from, d.to) + '. Reports fill in once the admin approves a sheet.', next))
+          : [none.length > 0 && h('div', { class: 'banner noprint' }, h('b', {}, none.length + ' student' + (none.length > 1 ? 's have' : ' has') + ' no approved tests in this period: '), none.map((x) => x.name).join(', ')), has.map((x) => reportCard(x, d))]));
     }
-    const d = all.d;
-    const list = d.students.filter((x) => !R.sid || String(x.id) === String(R.sid));
-    // students with nothing approved in the period collapse into one line instead of a card each
-    const has = list.filter((x) => x.tests + x.absent > 0), none = list.filter((x) => x.tests + x.absent === 0);
-    const next = isAdmin() ? h('button', { class: 'btn sm', onclick: () => go('a/approvals') }, 'Open approvals') : h('button', { class: 'btn sm', onclick: () => go('new') }, 'Start a test');
-    fill(out, list.length === 0 ? h('div', { class: 'card' }, emptyState('student', 'No students in this class yet.'))
-      : has.length === 0 ? h('div', { class: 'card' }, emptyState('report', 'No approved tests for ' + d.class + ' between ' + rangeText(d.from, d.to) + '. Reports fill in once the admin approves a sheet.', next))
-      : [none.length > 0 && h('div', { class: 'banner noprint' }, h('b', {}, none.length + ' student' + (none.length > 1 ? 's have' : ' has') + ' no approved tests in this period: '), none.map((x) => x.name).join(', ')), has.map((x) => reportCard(x, d))]);
+    count.textContent = shown ? 'Showing ' + shown + ' report' + (shown === 1 ? '' : 's') + ' from ' + loaded.length + ' class' + (loaded.length === 1 ? '' : 'es') : '';
+    fill(out, blocks.length ? blocks : h('div', { class: 'card' }, emptyState('student', 'No students match.')));
   };
   await load();
 }
@@ -2051,6 +2095,88 @@ function reportCard(x, d) {
     h('div', { class: 'rsign' }, h('div', {}, 'Class Teacher'), h('div', {}, 'Parent / Guardian'), h('div', {}, 'Principal')));
 }
 
+// ---------- notes: a teacher picks a student, writes a note, and keeps the record ----------
+const NT = { sel: null, sid: '', cat: '', q: '', adding: { key: '', sid: '', cat: 'General' } };
+async function pgNotes() {
+  const scope = await api('GET', '/scope');
+  const groups = scope.groups, valid = new Set(groups.map(gKey));
+  NT.sel = NT.sel ? new Set([...NT.sel].filter((k) => valid.has(k))) : new Set(groups.map(gKey));
+  if (NT.sel.size === 0) groups.forEach((g) => NT.sel.add(gKey(g)));
+  if (!valid.has(NT.adding.key)) NT.adding = { key: groups[0] ? gKey(groups[0]) : '', sid: '', cat: 'General' };
+  const listBox = h('div');
+  if (groups.length === 0) return shellMount({ title: 'Notes', sub: 'Private notes about your students', content: h('div', { class: 'card' }, emptyState('school', 'No classes are assigned to you yet. Ask the administrator.')) });
+
+  // 1. write a note
+  const clsSel = h('select', { id: 'note-class', 'aria-label': 'Class', onchange: async () => { NT.adding.key = clsSel.value; NT.adding.sid = ''; await loadRoster(); } }, groups.map((g) => h('option', { value: gKey(g), selected: gKey(g) === NT.adding.key }, g.label)));
+  const stuSel = h('select', { id: 'note-student', 'aria-label': 'Student', onchange: () => { NT.adding.sid = stuSel.value; } }, h('option', { value: '' }, 'Choose a student…'));
+  const catSel = h('select', { id: 'note-cat', 'aria-label': 'Category', onchange: () => { NT.adding.cat = catSel.value; } });
+  const text = h('textarea', { id: 'note-text', rows: 4, maxlength: 2000, placeholder: 'Write your note about this student…', style: 'width:100%;resize:vertical' });
+  const counter = h('span', { class: 'small mute' }, '0 / 2000');
+  text.addEventListener('input', () => { counter.textContent = text.value.length + ' / 2000'; });
+  const saveBtn = h('button', { class: 'btn', id: 'note-save', onclick: async () => {
+    if (!stuSel.value) return toast('Choose a student first', true);
+    if (!text.value.trim()) return toast('Write something in the note', true);
+    saveBtn.disabled = true;
+    try { await api('POST', '/notes', { student_id: +stuSel.value, category: catSel.value, body: text.value }); text.value = ''; counter.textContent = '0 / 2000'; toast('Note saved'); await loadNotes(); }
+    catch (e) { toast(e.message, true); }
+    saveBtn.disabled = false;
+  } }, 'Save note');
+  const loadRoster = async () => {
+    const g = groups.find((x) => gKey(x) === NT.adding.key);
+    fill(stuSel, h('option', { value: '' }, 'Loading…'));
+    try {
+      const d = await api('GET', '/roster?class_name=' + encodeURIComponent(g.class_name) + '&section=' + encodeURIComponent(g.section));
+      fill(stuSel, h('option', { value: '' }, 'Choose a student… (' + d.students.length + ')'), d.students.map((x) => h('option', { value: x.id, selected: String(x.id) === String(NT.adding.sid) }, (x.roll_no ? x.roll_no + '. ' : '') + x.name)));
+    } catch (e) { fill(stuSel, h('option', { value: '' }, e.message)); }
+  };
+
+  // 2. the record
+  const clsPick = multiPick({ label: 'Classes', id: 'note-filter-classes', options: groups.map((g) => ({ key: gKey(g), label: g.label })), selected: NT.sel, onChange: () => { NT.sid = ''; loadNotes(); } });
+  const fStu = h('select', { id: 'note-filter-student', 'aria-label': 'Filter by student', style: 'width:auto;max-width:100%', onchange: () => { NT.sid = fStu.value; loadNotes(); } }, h('option', { value: '' }, 'All students'));
+  const fCat = h('select', { id: 'note-filter-cat', 'aria-label': 'Filter by category', style: 'width:auto', onchange: () => { NT.cat = fCat.value; loadNotes(); } }, h('option', { value: '' }, 'All categories'));
+  const fQ = h('input', { type: 'search', id: 'note-search', placeholder: 'Search notes…', 'aria-label': 'Search notes', style: 'width:auto;min-width:180px', value: NT.q });
+  let qt; fQ.addEventListener('input', () => { clearTimeout(qt); qt = setTimeout(() => { NT.q = fQ.value; loadNotes(); }, 300); });
+  let cats = [];
+  const when = (iso) => new Date(iso).toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  const noteCard = (n) => {
+    const body = h('div', { style: 'white-space:pre-wrap;margin-top:6px;line-height:1.5' }, n.body);
+    const card = h('div', { class: 'card note', 'data-id': n.id },
+      h('div', { class: 'row sp', style: 'flex-wrap:wrap;gap:6px' }, h('div', {}, h('b', {}, n.student), h('span', { class: 'small mute' }, ' · ' + n.class + (n.roll_no ? ' · roll ' + n.roll_no : ''))), h('span', { class: 'chip on', style: 'cursor:default' }, n.category)),
+      body,
+      h('div', { class: 'row sp', style: 'margin-top:10px;flex-wrap:wrap;gap:6px' },
+        h('div', { class: 'small mute' }, (isAdmin() && !n.mine ? n.author + ' · ' : '') + when(n.created_at) + (n.edited_at ? ' · edited ' + when(n.edited_at) : '')),
+        h('div', { class: 'row', style: 'gap:6px' },
+          n.mine && h('button', { class: 'btn sm ghost', onclick: () => edit(n, card, body) }, 'Edit'),
+          (n.mine || isAdmin()) && h('button', { class: 'btn sm quiet', onclick: async () => { if (!(await ask('Delete this note?', 'It will no longer show in the list.', 'Delete', { danger: true }))) return; try { await api('DELETE', '/notes/' + n.id); toast('Note deleted'); loadNotes(); } catch (e) { toast(e.message, true); } } }, 'Delete'))));
+    return card;
+  };
+  const edit = (n, card, body) => {
+    const ta = h('textarea', { rows: 4, maxlength: 2000, style: 'width:100%;margin-top:6px' }, n.body); ta.value = n.body;
+    const cs = h('select', { style: 'width:auto;margin-top:6px' }, cats.map((c) => h('option', { value: c, selected: c === n.category }, c)));
+    const row = h('div', { class: 'row', style: 'gap:8px;margin-top:8px' },
+      h('button', { class: 'btn sm', onclick: async () => { try { await api('PUT', '/notes/' + n.id, { body: ta.value, category: cs.value }); toast('Note updated'); loadNotes(); } catch (e) { toast(e.message, true); } } }, 'Save'),
+      h('button', { class: 'btn sm ghost', onclick: () => loadNotes() }, 'Cancel'));
+    body.replaceWith(h('div', {}, cs, ta, row));
+  };
+  const loadNotes = async () => {
+    const qs = new URLSearchParams(); if (NT.sid) qs.set('student_id', NT.sid); if (NT.cat) qs.set('category', NT.cat); if (NT.q) qs.set('q', NT.q);
+    let d;
+    try { d = await api('GET', '/notes?' + qs); } catch (e) { return fill(listBox, h('div', { class: 'banner bad' }, e.message)); }
+    if (!cats.length) { cats = d.categories; fill(catSel, cats.map((c) => h('option', { value: c, selected: c === NT.adding.cat }, c))); fill(fCat, h('option', { value: '' }, 'All categories'), cats.map((c) => h('option', { value: c, selected: c === NT.cat }, c))); }
+    const list = d.notes.filter((n) => NT.sel.has(gKey(n)));
+    // the student filter lists everyone in the chosen classes who has a note
+    const seen = new Map(); d.notes.filter((n) => NT.sel.has(gKey(n))).forEach((n) => seen.set(n.student_id, n.student + ' (' + n.class + ')'));
+    if (!NT.sid) fill(fStu, h('option', { value: '' }, 'All students (' + seen.size + ' with notes)'), [...seen].sort((a, b) => a[1].localeCompare(b[1])).map(([id, l]) => h('option', { value: id }, l)));
+    fill(listBox, list.length === 0 ? h('div', { class: 'card' }, emptyState('msg', NT.q || NT.cat || NT.sid ? 'No notes match.' : 'No notes yet. Pick a student above and write the first one.')) : [h('div', { class: 'small mute', style: 'margin:0 2px 8px' }, list.length + ' note' + (list.length === 1 ? '' : 's')), list.map(noteCard)]);
+  };
+
+  shellMount({ title: 'Notes', sub: isAdmin() ? 'Notes written by teachers and staff' : 'Private notes about your students. Only you and the administrator can read them.', content: [
+    h('div', { class: 'card' }, h('h3', {}, 'Add a note'),
+      h('div', { class: 'row', style: 'gap:10px;flex-wrap:wrap;margin-bottom:10px' }, clsSel, stuSel, catSel), text,
+      h('div', { class: 'row sp', style: 'margin-top:10px' }, counter, saveBtn)),
+    h('div', { class: 'card' }, h('h3', {}, 'Records'), h('div', { class: 'row', style: 'gap:10px;flex-wrap:wrap;margin-bottom:12px' }, clsPick, fStu, fCat, fQ), listBox)] });
+  await Promise.all([loadRoster(), loadNotes()]);
+}
 // ---------- parents: sign in with admission no. + last 4 digits, then the weekly report ----------
 const PT = {
   en: { school: 'GCM CONVENT SCHOOL', loginT: ["Your child's", 'week.'], loginS: 'Enter the admission number and the last 4 digits of the mobile number the school has for you.', adm: 'Admission number', last4: 'Last 4 digits of mobile', go: 'See the report', help: "Either parent's mobile number works.", staff: 'Teacher / Admin', parent: 'Parent',
