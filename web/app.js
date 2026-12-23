@@ -2096,7 +2096,7 @@ function reportCard(x, d) {
 }
 
 // ---------- notes: a teacher picks a student, writes a note, and keeps the record ----------
-const NT = { sel: null, sid: '', cat: '', q: '', adding: { key: '', sid: '', cat: 'General' } };
+const NT = { sel: null, sid: '', cat: '', q: '', year: '', adding: { key: '', sid: '', cat: 'General', year: '' } };
 async function pgNotes() {
   const scope = await api('GET', '/scope');
   const groups = scope.groups, valid = new Set(groups.map(gKey));
@@ -2109,6 +2109,7 @@ async function pgNotes() {
   // 1. write a note
   const clsSel = h('select', { id: 'note-class', 'aria-label': 'Class', onchange: async () => { NT.adding.key = clsSel.value; NT.adding.sid = ''; await loadRoster(); } }, groups.map((g) => h('option', { value: gKey(g), selected: gKey(g) === NT.adding.key }, g.label)));
   const stuSel = h('select', { id: 'note-student', 'aria-label': 'Student', onchange: () => { NT.adding.sid = stuSel.value; } }, h('option', { value: '' }, 'Choose a student…'));
+  const yrSel = h('select', { id: 'note-year', 'aria-label': 'Academic session', title: 'Academic session', onchange: () => { NT.adding.year = yrSel.value; } });
   const catSel = h('select', { id: 'note-cat', 'aria-label': 'Category', onchange: () => { NT.adding.cat = catSel.value; } });
   const text = h('textarea', { id: 'note-text', rows: 4, maxlength: 2000, placeholder: 'Write your note about this student…', style: 'width:100%;resize:vertical' });
   const counter = h('span', { class: 'small mute' }, '0 / 2000');
@@ -2117,7 +2118,7 @@ async function pgNotes() {
     if (!stuSel.value) return toast('Choose a student first', true);
     if (!text.value.trim()) return toast('Write something in the note', true);
     saveBtn.disabled = true;
-    try { await api('POST', '/notes', { student_id: +stuSel.value, category: catSel.value, body: text.value }); text.value = ''; counter.textContent = '0 / 2000'; toast('Note saved'); await loadNotes(); }
+    try { await api('POST', '/notes', { student_id: +stuSel.value, category: catSel.value, body: text.value, academic_year: yrSel.value }); text.value = ''; counter.textContent = '0 / 2000'; toast('Note saved'); await loadNotes(); }
     catch (e) { toast(e.message, true); }
     saveBtn.disabled = false;
   } }, 'Save note');
@@ -2134,6 +2135,7 @@ async function pgNotes() {
   const clsPick = multiPick({ label: 'Classes', id: 'note-filter-classes', options: groups.map((g) => ({ key: gKey(g), label: g.label })), selected: NT.sel, onChange: () => { NT.sid = ''; loadNotes(); } });
   const fStu = h('select', { id: 'note-filter-student', 'aria-label': 'Filter by student', style: 'width:auto;max-width:100%', onchange: () => { NT.sid = fStu.value; loadNotes(); } }, h('option', { value: '' }, 'All students'));
   const fCat = h('select', { id: 'note-filter-cat', 'aria-label': 'Filter by category', style: 'width:auto', onchange: () => { NT.cat = fCat.value; loadNotes(); } }, h('option', { value: '' }, 'All categories'));
+  const fYr = h('select', { id: 'note-filter-year', 'aria-label': 'Filter by academic session', style: 'width:auto', onchange: () => { NT.year = fYr.value; loadNotes(); } });
   const fQ = h('input', { type: 'search', id: 'note-search', placeholder: 'Search notes…', 'aria-label': 'Search notes', style: 'width:auto;min-width:180px', value: NT.q });
   let qt; fQ.addEventListener('input', () => { clearTimeout(qt); qt = setTimeout(() => { NT.q = fQ.value; loadNotes(); }, 300); });
   let cats = [];
@@ -2141,7 +2143,7 @@ async function pgNotes() {
   const noteCard = (n) => {
     const body = h('div', { style: 'white-space:pre-wrap;margin-top:6px;line-height:1.5' }, n.body);
     const card = h('div', { class: 'card note', 'data-id': n.id },
-      h('div', { class: 'row sp', style: 'flex-wrap:wrap;gap:6px' }, h('div', {}, h('b', {}, n.student), h('span', { class: 'small mute' }, ' · ' + n.class + (n.roll_no ? ' · roll ' + n.roll_no : ''))), h('span', { class: 'chip on', style: 'cursor:default' }, n.category)),
+      h('div', { class: 'row sp', style: 'flex-wrap:wrap;gap:6px' }, h('div', {}, h('b', {}, n.student), h('span', { class: 'small mute' }, ' · ' + n.class + (n.roll_no ? ' · roll ' + n.roll_no : ''))), h('div', { class: 'row', style: 'gap:6px' }, n.academic_year && h('span', { class: 'chip', style: 'cursor:default' }, n.academic_year), h('span', { class: 'chip on', style: 'cursor:default' }, n.category))),
       body,
       h('div', { class: 'row sp', style: 'margin-top:10px;flex-wrap:wrap;gap:6px' },
         h('div', { class: 'small mute' }, (isAdmin() && !n.mine ? n.author + ' · ' : '') + when(n.created_at) + (n.edited_at ? ' · edited ' + when(n.edited_at) : '')),
@@ -2159,9 +2161,14 @@ async function pgNotes() {
     body.replaceWith(h('div', {}, cs, ta, row));
   };
   const loadNotes = async () => {
-    const qs = new URLSearchParams(); if (NT.sid) qs.set('student_id', NT.sid); if (NT.cat) qs.set('category', NT.cat); if (NT.q) qs.set('q', NT.q);
+    const qs = new URLSearchParams(); if (NT.sid) qs.set('student_id', NT.sid); if (NT.cat) qs.set('category', NT.cat); if (NT.q) qs.set('q', NT.q); if (NT.year) qs.set('academic_year', NT.year);
     let d;
     try { d = await api('GET', '/notes?' + qs); } catch (e) { return fill(listBox, h('div', { class: 'banner bad' }, e.message)); }
+    if (!NT.year) NT.year = d.academic_year; // sessions default to the current one, and stay changeable
+    if (!NT.adding.year) NT.adding.year = d.academic_year;
+    const yrs = d.academic_years;
+    fill(yrSel, yrs.map((y) => h('option', { value: y, selected: y === NT.adding.year }, 'Session ' + y + (y === d.academic_year ? ' (current)' : ''))));
+    fill(fYr, yrs.map((y) => h('option', { value: y, selected: y === NT.year }, 'Session ' + y + (y === d.academic_year ? ' (current)' : ''))), h('option', { value: 'all', selected: NT.year === 'all' }, 'All sessions'));
     if (!cats.length) { cats = d.categories; fill(catSel, cats.map((c) => h('option', { value: c, selected: c === NT.adding.cat }, c))); fill(fCat, h('option', { value: '' }, 'All categories'), cats.map((c) => h('option', { value: c, selected: c === NT.cat }, c))); }
     const list = d.notes.filter((n) => NT.sel.has(gKey(n)));
     // the student filter lists everyone in the chosen classes who has a note
@@ -2172,9 +2179,9 @@ async function pgNotes() {
 
   shellMount({ title: 'Notes', sub: isAdmin() ? 'Notes written by teachers and staff' : 'Private notes about your students. Only you and the administrator can read them.', content: [
     h('div', { class: 'card' }, h('h3', {}, 'Add a note'),
-      h('div', { class: 'row', style: 'gap:10px;flex-wrap:wrap;margin-bottom:10px' }, clsSel, stuSel, catSel), text,
+      h('div', { class: 'row', style: 'gap:10px;flex-wrap:wrap;margin-bottom:10px' }, clsSel, stuSel, catSel, yrSel), text,
       h('div', { class: 'row sp', style: 'margin-top:10px' }, counter, saveBtn)),
-    h('div', { class: 'card' }, h('h3', {}, 'Records'), h('div', { class: 'row', style: 'gap:10px;flex-wrap:wrap;margin-bottom:12px' }, clsPick, fStu, fCat, fQ), listBox)] });
+    h('div', { class: 'card' }, h('h3', {}, 'Records'), h('div', { class: 'row', style: 'gap:10px;flex-wrap:wrap;margin-bottom:12px' }, clsPick, fYr, fStu, fCat, fQ), listBox)] });
   await Promise.all([loadRoster(), loadNotes()]);
 }
 // ---------- parents: sign in with admission no. + last 4 digits, then the weekly report ----------

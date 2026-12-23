@@ -53,5 +53,15 @@ ok((await A('PUT', '/notes/' + n1, { body: 'again', category: 'General' })).stat
 const mine = (await A('GET', '/notes')).data.notes[0];
 ok((await A('DELETE', '/notes/' + mine.id)).status === 200 && (await A('GET', '/notes')).data.notes.length === 0, 'The author deletes their own note');
 
+console.log('Academic session');
+r = await A('POST', '/notes', { student_id: roster[0].id, body: 'This year.' }); const cur = (await A('GET', '/notes')).data;
+ok(cur.academic_year && cur.notes[0].academic_year === cur.academic_year, 'A note defaults to the current academic session');
+ok(cur.academic_years[0] === cur.academic_year && cur.academic_years.length >= 2, 'The session list offers the current one first, plus the previous');
+const prev = cur.academic_years[1];
+ok((await A('POST', '/notes', { student_id: roster[0].id, body: 'Last year.', academic_year: prev })).status === 201, 'A teacher can file a note under another session');
+ok((await A('GET', '/notes?academic_year=' + cur.academic_year)).data.notes.every((n) => n.academic_year === cur.academic_year), 'Filtering by the current session hides the other');
+ok((await A('GET', '/notes?academic_year=' + prev)).data.notes.length === 1, 'Filtering by the previous session shows only its note');
+ok((await A('GET', '/notes?academic_year=all')).data.notes.length === 2, 'All sessions shows both');
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

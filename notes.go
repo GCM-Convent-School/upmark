@@ -6,8 +6,10 @@ package main
 
 import (
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
+	"time"
 )
 
 var noteCategories = []string{"General", "Academic", "Behaviour", "Parent contact", "Health", "Achievement"}
@@ -19,6 +21,38 @@ func (a *App) noteRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/notes", a.wrap("", a.apiNoteAdd))
 	mux.HandleFunc("PUT /api/notes/{id}", a.wrap("", a.apiNoteEdit))
 	mux.HandleFunc("DELETE /api/notes/{id}", a.wrap("", a.apiNoteDelete))
+}
+
+// noteYear is the academic session a note belongs to: the SIS's current year, or April–March when the SIS is not connected.
+func (a *App) noteYear() string {
+	if y := a.academicYear(); y != "" {
+		return y
+	}
+	n := time.Now()
+	start := n.Year()
+	if n.Month() < time.April {
+		start--
+	}
+	return strconv.Itoa(start) + "-" + strconv.Itoa(start+1)
+}
+
+// previousYear turns "2026-27" or "2026-2027" into the session before it, in the same style.
+func previousYear(y string) string {
+	a, b, ok := strings.Cut(y, "-")
+	if !ok || len(a) != 4 || (len(b) != 2 && len(b) != 4) {
+		return ""
+	}
+	y0, err := strconv.Atoi(a)
+	if err != nil {
+		return ""
+	}
+	if _, err := strconv.Atoi(b); err != nil {
+		return ""
+	}
+	if len(b) == 2 {
+		return strconv.Itoa(y0-1) + "-" + a[2:]
+	}
+	return strconv.Itoa(y0-1) + "-" + a
 }
 
 func validCategory(c string) (string, bool) {
@@ -56,6 +90,10 @@ func (a *App) apiNotesList(w http.ResponseWriter, r *http.Request, u *User) erro
 		where += ` AND n.student_id=?`
 		args = append(args, sid)
 	}
+	if y := strings.TrimSpace(q.Get("academic_year")); y != "" && y != "all" {
+		where += ` AND n.academic_year=?`
+		args = append(args, y)
+	}
 	if c, ok := validCategory(q.Get("category")); ok && q.Get("category") != "" {
 		where += ` AND n.category=?`
 		args = append(args, c)
@@ -69,7 +107,7 @@ func (a *App) apiNotesList(w http.ResponseWriter, r *http.Request, u *User) erro
 	if limit < 1 || limit > 500 {
 		limit = 300
 	}
-	rows, err := a.db.Query(`SELECT n.id,n.student_id,s.name,s.roll_no,s.admission_no,s.class_name,s.section,n.category,n.body,n.author_id,n.author_name,n.created_at,n.edited_at
+	rows, err := a.db.Query(`SELECT n.id,n.student_id,s.name,s.roll_no,s.admission_no,s.class_name,s.section,n.category,n.body,n.author_id,n.author_name,n.created_at,n.edited_at,n.academic_year
 		FROM student_notes n JOIN students s ON s.id=n.student_id`+where+` ORDER BY n.id DESC LIMIT ?`, append(args, limit)...)
 	if err != nil {
 		return err
@@ -78,14 +116,30 @@ func (a *App) apiNotesList(w http.ResponseWriter, r *http.Request, u *User) erro
 	out := []map[string]any{}
 	for rows.Next() {
 		var id, sid, aid int64
-		var name, roll, adm, class, section, cat, body, author, created, edited string
-		if err := rows.Scan(&id, &sid, &name, &roll, &adm, &class, &section, &cat, &body, &aid, &author, &created, &edited); err != nil {
+		var name, roll, adm, class, section, cat, body, author, created, edited, year string
+		if err := rows.Scan(&id, &sid, &name, &roll, &adm, &class, &section, &cat, &body, &aid, &author, &created, &edited, &year); err != nil {
 			return err
 		}
 		out = append(out, map[string]any{"id": id, "student_id": sid, "student": name, "roll_no": roll, "admission_no": adm, "class_name": class, "section": section,
-			"class": groupLabel(class, section), "category": cat, "body": body, "author": author, "author_id": aid, "created_at": created, "edited_at": edited, "mine": aid == u.ID})
+			"class": groupLabel(class, section), "category": cat, "body": body, "author": author, "author_id": aid, "created_at": created, "edited_at": edited, "academic_year": year, "mine": aid == u.ID})
 	}
-	writeJSON(w, 200, map[string]any{"notes": out, "categories": noteCategories, "max_chars": noteMax})
+	// every session that has notes, plus the current one, so the dropdown always offers it
+	cur := a.noteYear()
+	years := []string{cur}
+	if p := previousYear(cur); p != "" {
+		years = append(years, p) // the session just ended is always selectable
+	}
+	if yr, err := a.db.Query(`SELECT DISTINCT academic_year FROM student_notes WHERE deleted_at='' AND academic_year<>'' AND academic_year<>? ORDER BY academic_year DESC`, a.noteYear()); err == nil {
+		for yr.Next() {
+			var y string
+			yr.Scan(&y)
+			if !slices.Contains(years, y) {
+				years = append(years, y)
+			}
+		}
+		yr.Close()
+	}
+	writeJSON(w, 200, map[string]any{"notes": out, "categories": noteCategories, "max_chars": noteMax, "academic_year": a.noteYear(), "academic_years": years})
 	return nil
 }
 
@@ -110,6 +164,7 @@ func (a *App) apiNoteAdd(w http.ResponseWriter, r *http.Request, u *User) error 
 		StudentID int64  `json:"student_id"`
 		Category  string `json:"category"`
 		Body      string `json:"body"`
+		Year      string `json:"academic_year"`
 	}
 	if err := decode(r, &in); err != nil {
 		return err
@@ -122,13 +177,20 @@ func (a *App) apiNoteAdd(w http.ResponseWriter, r *http.Request, u *User) error 
 	if !ok {
 		return bad("Unknown category")
 	}
+	year := strings.TrimSpace(in.Year)
+	if year == "" {
+		year = a.noteYear()
+	}
+	if len(year) > 20 {
+		return bad("Unknown academic session")
+	}
 	if in.StudentID < 1 {
 		return bad("Choose a student")
 	}
 	if _, err := a.noteStudent(u, in.StudentID); err != nil {
 		return err
 	}
-	res, err := a.db.Exec(`INSERT INTO student_notes(student_id,author_id,author_name,category,body,created_at) VALUES(?,?,?,?,?,?)`, in.StudentID, u.ID, u.Name, cat, body, nowStr())
+	res, err := a.db.Exec(`INSERT INTO student_notes(student_id,author_id,author_name,category,body,created_at,academic_year) VALUES(?,?,?,?,?,?,?)`, in.StudentID, u.ID, u.Name, cat, body, nowStr(), year)
 	if err != nil {
 		return err
 	}
