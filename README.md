@@ -50,6 +50,10 @@ keys in **Admin → API keys** (scopes, optional class limit, rate limit, audit 
 **`/api/docs`** (OpenAPI at `/api/docs/openapi.json`). Design notes and decisions: `docs/API_DESIGN.md`. Set `PUBLIC_URL` so one-click
 parent links use the school's public address. Admin **Insights** and the teacher Today card show the same insights inside UpMark.
 
+**Insights → School** (`school.go`, admins only) reports on the whole school by week, month, quarter or session to date against the
+period before. Changes are *like for like*: only class sections and subjects tested in both periods. Teachers are compared with
+subjects other teachers take in the same class, and listed only when the gap repeats (3 tested weeks or months, 2 quarters).
+
 ## Configuration (environment)
 
 | Variable | Purpose |

@@ -1642,7 +1642,7 @@ async function allocEditor(holder, u, scope) {
     try { await api('PUT', '/admin/users/' + u.id + '/allocations', { allocations }); toast('Allocations saved'); render(); } catch (e) { toast(e.message, true); } } }, 'Save allocations')));
 }
 // ---------- insights: teaching effectiveness, marking turnaround, test quality, subjects and parent engagement ----------
-const INS = { tab: 'teachers', days: 30 };
+const INS = { tab: 'school', days: 30, period: 'week', back: '' };
 const FLAG = { too_easy: 'Too easy', too_hard: 'Too hard', low_spread: 'Marks bunched together', weak_discrimination: 'Does not separate strong from weak', many_zeros: 'Many zeros', high_absence: 'High absence' };
 const VERDICT = { above: ['Above typical', 's-done'], typical: ['Typical', ''], below: ['Below typical', 's-attn'], too_few_marks: ['Too few marks yet', 'mute'] };
 const nn = (v, suf = '') => (v === null || v === undefined ? '—' : v + suf);
@@ -1679,17 +1679,129 @@ const insDate = (d) => (d ? new Date(d + 'T00:00').toLocaleDateString(undefined,
 
 async function pgAdminInsights() {
   const body = h('div'), head = h('div');
-  const tabs = [['teachers', 'Teachers'], ['classes', 'Classes'], ['tests', 'Tests to review']];
+  const tabs = [['school', 'School'], ['teachers', 'Teachers'], ['classes', 'Classes'], ['tests', 'Tests to review']];
+  let turn = 0;
   const draw = async () => {
-    fill(head, h('div', { class: 'row sp', style: 'flex-wrap:wrap;gap:10px' }, h('div', { class: 'pills', role: 'tablist' }, tabs.map(([k, l]) => h('button', { class: 'pill' + (INS.tab === k ? ' on' : ''), role: 'tab', id: 'ins-' + k, onclick: () => { INS.tab = k; draw(); } }, l))), daysPills(INS.days, (d) => { INS.days = d; draw(); })));
+    const mine = ++turn, show = (x) => { if (mine === turn) fill(body, x); };
+    fill(head, h('div', { class: 'row sp noprint', style: 'flex-wrap:wrap;gap:10px' }, h('div', { class: 'pills', role: 'tablist' }, tabs.map(([k, l]) => h('button', { class: 'pill' + (INS.tab === k ? ' on' : ''), role: 'tab', id: 'ins-' + k, onclick: () => { INS.tab = k; draw(); } }, l))),
+      INS.tab === 'school' ? h('div', { class: 'pills', role: 'group', 'aria-label': 'Period' }, SPERIOD.map(([k, l]) => h('button', { class: 'pill sm' + (INS.period === k ? ' on' : ''), id: 'per-' + k, onclick: () => { INS.period = k; INS.back = ''; draw(); } }, l)))
+        : daysPills(INS.days, (d) => { INS.days = d; draw(); })));
     fill(body, h('div', { class: 'mute', style: 'padding:20px' }, 'Loading…'));
     try {
-      if (INS.tab === 'classes') fill(body, await insightClasses());
-      else { const d = await api('GET', '/admin/insights/teachers?days=' + INS.days); fill(body, INS.tab === 'teachers' ? insightTeachers(d) : insightTests(d)); }
-    } catch (e) { fill(body, h('div', { class: 'banner bad' }, e.message)); }
+      if (INS.tab === 'school') show(insightSchool(await api('GET', '/admin/insights/school?period=' + INS.period + (INS.back === '' ? '' : '&back=' + INS.back)), draw));
+      else if (INS.tab === 'classes') show(await insightClasses());
+      else { const tab = INS.tab, d = await api('GET', '/admin/insights/teachers?days=' + INS.days); show(tab === 'teachers' ? insightTeachers(d) : insightTests(d)); }
+    } catch (e) { show(h('div', { class: 'banner bad' }, e.message)); }
   };
-  shellMount({ title: 'Insights', sub: 'How teaching, tests and parents are doing. Approved tests only.', content: [head, body] });
+  shellMount({ title: 'Insights', sub: 'How the school, teaching, tests and parents are doing. Approved tests only.', content: [head, body] });
   draw();
+}
+// ---- the whole school: a week, month, quarter or the session, with what moved and what to do ----
+const SPERIOD = [['week', 'Week'], ['month', 'Month'], ['quarter', 'Quarter'], ['till_date', 'Till date']];
+const SVERDICT = { up: ['Improving', 's-done'], down: ['Slipping', 's-attn'], steady: ['Steady', ''], different_mix: ['Not comparable', 's-wait'], no_comparison: ['Nothing to compare yet', ''] };
+const REASON = { both: 'Sliding and low in several subjects', sliding: 'Sliding faster than the class', low: 'Low in several subjects' };
+const many = (n, one) => n + ' ' + one + (n === 1 ? '' : 's');
+function insightSchool(d, redraw) {
+  const p = d.period, s = d.school, b = s.bands, pb = d.compared_with.basis === 'halves' ? null : s.prev_bands, session = p.kind === 'till_date';
+  const go2 = (n) => { INS.back = n; redraw(); };
+  const nav = h('div', { class: 'row sp', style: 'margin:4px 0 12px;flex-wrap:wrap;gap:10px' },
+    h('div', { class: 'row', style: 'gap:8px;align-items:center' },
+      h('button', { class: 'btn sm ghost noprint', id: 'per-older', 'aria-label': 'Earlier period', disabled: !p.has_older, onclick: () => go2(p.back + 1) }, icon('back')),
+      h('b', { id: 'per-label', style: 'font-size:1.1rem' }, p.label),
+      h('button', { class: 'btn sm ghost noprint', id: 'per-newer', 'aria-label': 'Later period', disabled: !p.has_newer, onclick: () => go2(p.back - 1) }, icon('arrow')),
+      p.in_progress && h('span', { class: 'badge s-prog' }, session ? 'Up to ' + insDate(p.to) : 'In progress')),
+    h('button', { class: 'btn sm ghost noprint', onclick: () => window.print() }, 'Print'));
+  if (!s.marks) return [nav, h('div', { class: 'card' }, emptyState('chart', 'No approved marks in this period yet.' + (s.waiting_approval ? ' ' + s.waiting_approval + ' locked and waiting for your approval.' : '')))];
+  const [vt, vc] = SVERDICT[s.verdict];
+  const was = (now, old, suf = '%') => (old == null || now == null || d.compared_with.new_session ? '' : 'was ' + old + suf);
+  const change = d.compared_with.basis === 'halves' ? 'Later half against the earlier half' : 'Against ' + d.compared_with.label;
+  const why = (x) => [x.why, x.do && h('div', { class: 'sch-do' }, x.do)];
+  const mover = (m) => h('div', { class: 'li' }, h('div', {}, h('b', {}, m.class + ' ' + m.subject), h('div', { class: 'small mute' }, m.prev_pct + '% → ' + m.avg_pct + '% · ' + m.tests + (m.tests === 1 ? ' test' : ' tests'))), h('b', { class: m.change > 0 ? 'pm' : 'pd' }, sg(m.change)));
+  const T = d.teachers;
+  return [nav,
+    h('div', { class: 'card', id: 'sch-head' }, h('div', { class: 'row sp', style: 'flex-wrap:wrap;gap:10px;align-items:flex-start' }, h('p', { class: 'sch-say' }, d.headline), h('span', { class: 'badge ' + vc }, vt)),
+      s.coverage_pct != null && h('div', { class: 'small mute' }, 'Like for like covers ' + s.coverage_pct + '% of ' + (session ? 'the later half\'s' : 'this period\'s') + ' marks: the same classes and subjects tested both times.')),
+    h('div', { class: 'stats' },
+      statCard('chart', nn(s.avg_pct, '%'), 'School average', was(s.avg_pct, pb && d.compared_with.avg_pct)),
+      statCard('pulse', sg(s.fair_change), 'Like-for-like change', change),
+      statCard('alert', nn(b.below_pct, '%'), 'Marks under ' + d.rules.below_under + '%', was(b.below_pct, pb && pb.below_pct)),
+      statCard('star', nn(b.excellent_pct, '%'), 'Marks ' + d.rules.excellent_from + '% and up', was(b.excellent_pct, pb && pb.excellent_pct)),
+      statCard('list', s.tests, 'Tests approved', s.prev_tests != null && !d.compared_with.new_session ? s.prev_tests + (p.in_progress ? ' by this point last time' : ' the time before') : s.marks + ' marks'),
+      statCard('student', s.students_tested + ' of ' + s.students, 'Students tested', nn(b.absent_pct, '%') + ' of papers missed')),
+    h('div', { class: 'cols' },
+      h('div', { class: 'card', id: 'sch-focus' }, h('h3', {}, 'Focus on'), d.focus.length === 0 ? h('div', { class: 'mute' }, 'Nothing stands out enough to act on.') :
+        h('ol', { class: 'sch-list' }, d.focus.map((x) => h('li', { 'data-kind': x.kind }, h('b', {}, x.title), h('div', { class: 'small' }, why(x)))))),
+      h('div', { class: 'card', id: 'sch-leave' }, h('h3', {}, 'Leave alone'), d.leave.length === 0 ? h('div', { class: 'mute' }, 'Nothing to set aside this time.') :
+        d.leave.map((x) => h('div', { class: 'li', style: 'display:block', 'data-kind': x.kind }, h('b', {}, x.title), h('div', { class: 'small mute' }, x.why))))),
+    d.trend.filter((t) => t.avg_pct != null).length > 1 && h('div', { class: 'card' }, h('h3', {}, 'School average, ' + ({ week: 'week by week', month: 'month by month', quarter: 'quarter by quarter', till_date: 'month by month' })[p.kind]), trendChart(d.trend),
+      h('div', { class: 'small mute', style: 'margin-top:8px' }, 'This is the plain average, so it also moves when different classes or subjects are tested.')),
+    h('div', { class: 'card', id: 'sch-teachers' }, h('h3', {}, 'Teachers unlike parallel subjects'),
+      h('p', { class: 'small mute', style: 'line-height:1.6;margin:0 0 6px' }, 'The same students, in this teacher\'s subject against the subjects other teachers take in that class. Listed when the gap is ' + d.rules.gap_pts + ' points or more on the same side for ' + T.need + ' tested ' + T.step + 's in a row' + (T.need > 2 ? '; ' + (T.need - 1) + ' in a row is on watch' : '') + '. A ' + T.step + ' just under the line does not break the run. A prompt for a conversation, not a grade.'),
+      T.atypical.length === 0 ? h('div', { class: 'mute', style: 'padding:8px 0' }, T.judged ? 'No teacher stands apart. ' + many(T.judged, 'class-subject') + ' compared.' : 'Not enough tests yet to compare teachers over ' + T.need + ' ' + T.step + 's.') : [
+        T.atypical.every((t) => t.status === 'watch') && h('div', { class: 'mute', style: 'padding:8px 0' }, 'No pattern has lasted ' + T.need + ' ' + T.step + 's yet.'),
+        T.atypical.filter((t) => t.status !== 'watch').map((t) => teacherPattern(t, T.step)),
+        T.atypical.some((t) => t.status === 'watch') && h('details', { id: 'sch-watch', style: 'margin-top:10px' }, h('summary', {}, 'On watch: ' + T.atypical.filter((t) => t.status === 'watch').length + ' that may be starting'), T.atypical.filter((t) => t.status === 'watch').map((t) => teacherPattern(t, T.step)))],
+      (T.too_early > 0 || T.no_comparison > 0) && h('div', { class: 'small mute', style: 'margin-top:10px' }, 'Not judged: ' + [T.too_early && many(T.too_early, 'class-subject') + ' with too few tests so far', T.no_comparison && many(T.no_comparison, 'class-subject') + ' with no other teacher\'s subject to compare with'].filter(Boolean).join(', ') + '.')),
+    (d.moved_down.length > 0 || d.moved_up.length > 0) && h('div', { class: 'cols', style: 'grid-template-columns:repeat(auto-fit,minmax(280px,1fr))' },
+      h('div', { class: 'card' }, h('h3', {}, 'Pulled the school down'), d.moved_down.length ? d.moved_down.map(mover) : h('div', { class: 'mute' }, 'Nothing fell by ' + d.rules.school_move + ' points or more.')),
+      h('div', { class: 'card' }, h('h3', {}, 'Lifted the school'), d.moved_up.length ? d.moved_up.map(mover) : h('div', { class: 'mute' }, 'Nothing rose by ' + d.rules.school_move + ' points or more.'))),
+    schoolMap(d),
+    h('div', { class: 'card' }, h('h3', {}, 'Subjects'), h('div', { class: 'tscroll' }, h('table', { class: 'tbl', id: 'sch-subjects' }, h('thead', {}, h('tr', {}, ['Subject', 'Average', 'Like-for-like change', 'Against students\' other subjects', 'Classes behind', 'Under ' + d.rules.below_under + '%', 'Tests'].map((x) => h('th', {}, x)))),
+      h('tbody', {}, d.subjects.map((x) => h('tr', {}, h('td', {}, h('b', {}, x.subject)), h('td', { class: 'num' }, nn(x.avg_pct, '%')), h('td', { class: 'num' }, sg(x.fair_change)), h('td', { class: 'num' }, sg(x.gap)), h('td', { class: 'num' }, x.classes ? x.low_classes + ' of ' + x.classes : '—'), h('td', { class: 'num' }, nn(x.below_pct, '%')), h('td', { class: 'num' }, x.tests))))))),
+    h('div', { class: 'card', id: 'sch-students' }, h('h3', {}, 'Students to catch early (' + d.students_total + ')'), d.students_total === 0 ? h('div', { class: 'mute' }, 'No student is sliding away from their class or low in several subjects.') : [
+      h('div', { class: 'tscroll' }, h('table', { class: 'tbl' }, h('thead', {}, h('tr', {}, ['Student', 'Class', 'Average', 'Change', 'Why', 'Under ' + d.rules.below_under + '% in'].map((x) => h('th', {}, x)))),
+        h('tbody', {}, d.students.map((x) => h('tr', {}, h('td', {}, h('b', {}, x.student), h('div', { class: 'small mute' }, 'Roll ' + x.roll)), h('td', {}, x.class), h('td', { class: 'num' }, x.avg_pct + '%'), h('td', { class: 'num' }, sg(x.change)), h('td', {}, REASON[x.reason]), h('td', {}, (x.low_subjects || []).join(', ') || '—')))))),
+      d.students_total > d.students.length && h('div', { class: 'small mute', style: 'margin-top:8px' }, 'Showing the ' + d.students.length + ' most urgent.')]),
+    (d.parents.seen_pct != null || (s.untested || []).length > 0) && h('div', { class: 'card' }, h('h3', {}, 'Also worth knowing'),
+      d.parents.seen_pct != null && statLine('Weekly reports opened by parents', d.parents.seen_pct + '%' + (d.parents.prev_pct != null ? ' (was ' + d.parents.prev_pct + '%)' : '')),
+      (s.untested || []).length > 0 && h('details', { style: 'padding:8px 0' }, h('summary', {}, many(s.untested.length, 'class-subject') + ' with no test in this period'), h('div', { class: 'small mute', style: 'margin-top:6px;line-height:1.7' }, s.untested.join(', ')))),
+  ];
+}
+function teacherPattern(t, step) {
+  const low = t.direction === 'below';
+  return h('div', { class: 'li', style: 'display:block', 'data-teacher': t.teacher, 'data-dir': t.direction },
+    h('div', { class: 'row', style: 'flex-wrap:wrap;gap:8px;align-items:center' }, h('b', {}, t.teacher || 'Unknown'), h('span', { class: 'badge ' + (low ? 's-attn' : 's-done') }, low ? 'Below parallel subjects' : 'Above parallel subjects'), t.status === 'watch' && h('span', { class: 'badge s-prog' }, 'On watch'), t.scope === 'subject' && h('span', { class: 'badge s-info' }, 'Subject-wide')),
+    t.patterns.map((p) => h('div', { class: 'sch-pat' }, h('div', {}, h('b', {}, p.class + ' ' + p.subject), h('div', { class: 'small mute' }, sg(p.avg_gap) + ' pts over ' + p.streak + ' ' + step + 's · against ' + p.parallel.join(', ') + (p.same_subject_gap != null ? ' · same subject elsewhere ' + sg(p.same_subject_gap) : ''))),
+      h('div', { class: 'sch-steps' }, p.points.map((x) => h('span', { class: x.side < 0 ? 'lo' : x.side > 0 ? 'hi' : '', title: x.label + ': ' + sg(x.gap) + ' points, ' + x.students + ' students, average ' + x.avg_pct + '%' }, sg(x.gap), h('small', {}, x.label)))))),
+    h('div', { class: 'small', style: 'margin-top:6px' }, t.note));
+}
+// one line, the last point named; hover or tab to any point for its numbers, and the same numbers are in the table below it
+function trendChart(tr) {
+  const W0 = 720, H = 190, L = 34, R = 46, T = 18, B = 26, v = tr.map((t) => t.avg_pct), have = v.filter((x) => x != null);
+  const lo = Math.max(0, Math.floor((Math.min(...have) - 5) / 10) * 10), hi = Math.min(100, Math.ceil((Math.max(...have) + 5) / 10) * 10);
+  const X = (i) => L + (tr.length === 1 ? 0 : i * (W0 - L - R) / (tr.length - 1)), Y = (x) => T + (hi - x) / (hi - lo) * (H - T - B);
+  const s = svgEl('svg', { viewBox: '0 0 ' + W0 + ' ' + H, class: 'sch-chart', role: 'img', 'aria-label': 'School average: ' + tr.filter((t) => t.avg_pct != null).map((t) => t.label + ' ' + t.avg_pct + '%').join(', ') });
+  const txt = (x, y, t, a, c) => { const e = svgEl('text', { x, y, 'text-anchor': a, class: c || '' }); e.textContent = t; return e; };
+  for (const g of [lo, (lo + hi) / 2, hi]) s.append(svgEl('line', { x1: L, x2: W0 - R, y1: Y(g), y2: Y(g), class: 'grid' }), txt(L - 6, Y(g) + 4, g, 'end'));
+  let path = '', pen = false;
+  tr.forEach((t, i) => { if (t.avg_pct == null) { pen = false; return; } path += (pen ? 'L' : 'M') + X(i) + ' ' + Y(t.avg_pct); pen = true; });
+  s.append(svgEl('path', { d: path, class: 'line' }));
+  const tip = h('div', { class: 'sch-tip', role: 'status' });
+  const box = h('div', { class: 'sch-wrap' }, s, tip);
+  const last = v.length - 1 - [...v].reverse().findIndex((x) => x != null);
+  tr.forEach((t, i) => {
+    if (tr.length <= 6 || i % 2 === (tr.length - 1) % 2) s.append(txt(X(i), H - 6, t.label.split(' · ').pop(), i === 0 ? 'start' : i === tr.length - 1 ? 'end' : 'middle'));
+    if (t.avg_pct == null) return;
+    s.append(svgEl('circle', { cx: X(i), cy: Y(t.avg_pct), r: 4.5, class: 'dot' }));
+    if (i === last) s.append(txt(X(i) + 9, Y(t.avg_pct) + 4, t.avg_pct + '%', 'start', 'end'));
+    const hit = svgEl('rect', { x: X(i) - 24, y: 0, width: 48, height: H, fill: 'transparent', tabindex: 0, 'aria-label': t.label + ': ' + t.avg_pct + '%' });
+    const on = () => { fill(tip, h('b', {}, t.label), ' ' + t.avg_pct + '% · ' + t.tests + (t.tests === 1 ? ' test' : ' tests') + ' · ' + t.below_pct + '% low marks'); tip.style.display = 'block'; tip.style.left = Math.min(78, Math.max(0, X(i) / W0 * 100 - 12)) + '%'; };
+    const off = () => { tip.style.display = 'none'; };
+    hit.addEventListener('pointerenter', on); hit.addEventListener('pointerleave', off); hit.addEventListener('focus', on); hit.addEventListener('blur', off);
+    s.append(hit);
+  });
+  return [box, h('details', { class: 'small', style: 'margin-top:6px' }, h('summary', { class: 'mute' }, 'Show as a table'), h('div', { class: 'tscroll' }, h('table', { class: 'tbl' }, h('thead', {}, h('tr', {}, ['Period', 'Average', 'Under 40%', '75% and up', 'Tests'].map((x) => h('th', {}, x)))),
+    h('tbody', {}, tr.map((t) => h('tr', {}, h('td', {}, t.label), h('td', { class: 'num' }, nn(t.avg_pct, '%')), h('td', { class: 'num' }, nn(t.below_pct, '%')), h('td', { class: 'num' }, nn(t.excellent_pct, '%')), h('td', { class: 'num' }, t.tests)))))))];
+}
+// every class against every subject. A cell is marked only when the class is clearly behind or ahead of its own other subjects.
+function schoolMap(d) {
+  const subs = d.subjects.map((x) => x.subject);
+  return h('div', { class: 'card', id: 'sch-map' }, h('h3', {}, 'Class by subject'),
+    h('div', { class: 'tscroll' }, h('table', { class: 'tbl sch-map' }, h('thead', {}, h('tr', {}, h('th', {}, 'Class'), h('th', {}, 'All'), subs.map((x) => h('th', {}, x)))),
+      h('tbody', {}, d.classes.map((c) => h('tr', {}, h('td', {}, h('b', {}, c.class)), h('td', { class: 'num' }, h('b', {}, nn(c.avg_pct, '%')), c.fair_change != null && h('div', { class: 'small mute' }, sg(c.fair_change))),
+        subs.map((x) => { const v = c.subjects[x]; if (!v) return h('td', { class: 'mute' }, '·');
+          return h('td', { class: 'num' }, h('div', { class: 'cell' + (v.side < 0 ? ' lo' : v.side > 0 ? ' hi' : ''), title: c.class + ' ' + x + ': ' + v.avg_pct + '%, ' + (v.gap == null ? 'no other subject to compare with' : sg(v.gap) + ' points against their other subjects') + ', ' + v.tests + (v.tests === 1 ? ' test' : ' tests') }, (v.side < 0 ? '▼ ' : v.side > 0 ? '▲ ' : '') + v.avg_pct + '%', v.change != null && h('small', {}, sg(v.change)))); })))))),
+    h('div', { class: 'small mute', style: 'margin-top:10px;line-height:1.6' }, '▼ the class scores clearly lower here than in its other subjects, ▲ clearly higher. The small number is the change ' + (d.compared_with.basis === 'halves' ? 'from the earlier to the later half of the session.' : 'since ' + d.compared_with.label + '.') + ' A dot means no approved test.'));
 }
 function insightTeachers(d) {
   const s = d.school, r = d.rules;

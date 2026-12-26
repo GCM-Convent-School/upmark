@@ -203,6 +203,14 @@ r = await admin('GET', '/admin/insights/teachers?days=30'); ok(r.status === 200 
 r = await A('GET', '/insights/me?days=30'); ok(r.status === 200 && r.data.me.teacher === 'Teacher A (Demo)' && r.data.tests.every((t) => t.teacher === 'Teacher A (Demo)'), 'A teacher sees only their own numbers and tests');
 r = await B('GET', '/insights/me?days=30'); ok(r.data.me.teacher === 'Teacher B (Demo)' && r.data.tests.length === 1, "Teacher B sees only B's sheet");
 
+console.log('Insights: the whole school');
+ok((await A('GET', '/admin/insights/school')).status === 403, 'A teacher cannot open the school report');
+ok((await admin('GET', '/admin/insights/school?period=year')).status === 400, 'An unknown period is refused');
+for (const p of ['week', 'month', 'quarter', 'till_date']) {
+  const s = await admin('GET', '/admin/insights/school?period=' + p);
+  ok(s.status === 200 && s.data.school.marks > 0 && /^The school averages/.test(s.data.headline) && Array.isArray(s.data.focus) && s.data.teachers.need === (p === 'quarter' ? 2 : 3), 'School report by ' + p + ': ' + s.data.headline);
+}
+
 console.log('Insights: subject effectiveness and parent engagement per class');
 r = await K('/v1/insights/classes/Grade%208?days=30');
 let cls = r.data.classes[0], subj = Object.fromEntries(cls.subjects.map((x) => [x.subject, x]));

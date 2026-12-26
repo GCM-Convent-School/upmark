@@ -885,6 +885,7 @@ func (a *App) insightRoutes(mux *http.ServeMux) {
 	}))
 
 	// admin portal
+	mux.HandleFunc("GET /api/admin/insights/school", a.wrap("admin", a.adminInsightSchool))
 	mux.HandleFunc("GET /api/admin/insights/teachers", a.wrap("admin", func(w http.ResponseWriter, r *http.Request, u *User) error {
 		win, f, cmp, err := insightArgs(r.URL.Query())
 		if err != nil {
